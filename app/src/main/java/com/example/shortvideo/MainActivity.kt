@@ -2,6 +2,7 @@ package com.example.shortvideo
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -40,12 +41,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
@@ -61,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -105,6 +106,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -119,14 +123,17 @@ private val AlertCoral = Color(0xFFEF4444)
 
 enum class AppScreen {
     FEED,
+    NOTIFICATIONS,
     PROFILE,
     SETTINGS
 }
 
-enum class AvatarAnimStyle(val title: String) {
-    PULSE("Пульс"),
-    ORBIT("Орбита"),
-    WAVE("Волна")
+enum class AvatarAnimStyle(val titleRu: String, val titleEn: String) {
+    PULSE("Пульс", "Pulse"),
+    ORBIT("Орбита", "Orbit"),
+    WAVE("Волна", "Wave");
+
+    fun label(isEn: Boolean): String = if (isEn) titleEn else titleRu
 }
 
 data class PlayerErrorDetails(
@@ -158,6 +165,13 @@ data class VideoComment(
     val text: String
 )
 
+data class AppNotificationItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val timeLabel: String
+)
+
 object ProfileStorage {
     private const val PREFS_NAME = "shortvideo_profile_prefs"
     private const val KEY_NICKNAME = "nickname"
@@ -166,6 +180,8 @@ object ProfileStorage {
     private const val KEY_AVATAR_STYLE = "avatar_style"
     private const val KEY_LIKED_IDS = "liked_video_ids"
     private const val KEY_COMMENTS_JSON = "video_comments_json"
+    private const val KEY_CUSTOM_VIDEOS_JSON = "custom_videos_json"
+    private const val KEY_NOTIFICATIONS_JSON = "app_notifications_json"
 
     private const val KEY_THEME = "settings_theme"
     private const val KEY_LANGUAGE = "settings_language"
@@ -233,6 +249,110 @@ object ProfileStorage {
             .edit()
             .putStringSet(KEY_LIKED_IDS, ids)
             .apply()
+    }
+
+    fun loadCustomVideos(context: Context): List<VideoItem> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_CUSTOM_VIDEOS_JSON, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<VideoItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").orEmpty()
+                val author = obj.optString("author").orEmpty().ifBlank { "@viewer" }
+                val description = obj.optString("description").orEmpty()
+                val videoUrl = obj.optString("videoUrl").orEmpty()
+                val likes = obj.optInt("initialLikes", 0)
+                if (id.isNotBlank() && videoUrl.isNotBlank()) {
+                    list.add(
+                        VideoItem(
+                            id = id,
+                            author = author,
+                            description = description,
+                            videoUrl = videoUrl,
+                            initialLikes = likes,
+                            isLocal = true
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveCustomVideos(context: Context, videos: List<VideoItem>) {
+        try {
+            val arr = JSONArray()
+            videos.forEach { item ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("author", item.author)
+                        put("description", item.description)
+                        put("videoUrl", item.videoUrl)
+                        put("initialLikes", item.initialLikes)
+                    }
+                )
+            }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_CUSTOM_VIDEOS_JSON, arr.toString())
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun loadNotifications(context: Context): List<AppNotificationItem> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_NOTIFICATIONS_JSON, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<AppNotificationItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").orEmpty()
+                val title = obj.optString("title").orEmpty()
+                val subtitle = obj.optString("subtitle").orEmpty()
+                val timeLabel = obj.optString("timeLabel").orEmpty()
+                if (id.isNotBlank() && title.isNotBlank()) {
+                    list.add(
+                        AppNotificationItem(
+                            id = id,
+                            title = title,
+                            subtitle = subtitle,
+                            timeLabel = timeLabel
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveNotifications(context: Context, items: List<AppNotificationItem>) {
+        try {
+            val arr = JSONArray()
+            items.take(40).forEach { item ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("title", item.title)
+                        put("subtitle", item.subtitle)
+                        put("timeLabel", item.timeLabel)
+                    }
+                )
+            }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_NOTIFICATIONS_JSON, arr.toString())
+                .apply()
+        } catch (_: Throwable) {
+        }
     }
 
     fun loadComments(context: Context): Map<String, List<VideoComment>> {
@@ -397,6 +517,10 @@ private fun loadBitmapFromUri(context: Context, uriString: String): Bitmap? {
     }
 }
 
+private fun currentTimeString(): String {
+    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+}
+
 private suspend fun isVideoFrameLight(context: Context, videoUrl: String): Boolean =
     withContext(Dispatchers.IO) {
         val retriever = MediaMetadataRetriever()
@@ -466,7 +590,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = ObsidianBg
                 ) {
-                    MainAppContainer(videos = SampleVideos.list)
+                    MainAppContainer(baseVideos = SampleVideos.list)
                 }
             }
         }
@@ -475,17 +599,20 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MainAppContainer(videos: List<VideoItem>) {
+fun MainAppContainer(baseVideos: List<VideoItem>) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    var customVideos by remember { mutableStateOf(ProfileStorage.loadCustomVideos(context)) }
+    val videos = remember(customVideos, baseVideos) { customVideos + baseVideos }
     val pagerState = rememberPagerState(pageCount = { videos.size })
 
     var currentScreen by remember { mutableStateOf(AppScreen.FEED) }
-    var isQuickMenuOpen by remember { mutableStateOf(false) }
     var isCommentsOpen by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var likedVideoIds by remember { mutableStateOf(ProfileStorage.loadLikedIds(context)) }
     var commentsByVideo by remember { mutableStateOf(ProfileStorage.loadComments(context)) }
+    var notifications by remember { mutableStateOf(ProfileStorage.loadNotifications(context)) }
     var profile by remember { mutableStateOf(ProfileStorage.load(context)) }
     var settings by remember { mutableStateOf(ProfileStorage.loadSettings(context)) }
     var missingPermissionsCount by remember {
@@ -493,16 +620,65 @@ fun MainAppContainer(videos: List<VideoItem>) {
     }
     var statusText by remember { mutableStateOf<String?>(null) }
 
+    val isEn = settings.language == "English"
     val screenBg = if (settings.themeName == "Графит") Color(0xFF101114) else ObsidianBg
     val likedVideos = remember(videos, likedVideoIds) {
         videos.filter { likedVideoIds.contains(it.id) }
     }
 
+    val pushNotification: (String, String) -> Unit = { title, subtitle ->
+        val newNotice = AppNotificationItem(
+            id = "notice_${System.currentTimeMillis()}_${notifications.size}",
+            title = title,
+            subtitle = subtitle,
+            timeLabel = currentTimeString()
+        )
+        val updated = listOf(newNotice) + notifications
+        notifications = updated
+        ProfileStorage.saveNotifications(context, updated)
+    }
+
     val currentVideo = videos.getOrNull(pagerState.currentPage)
     val currentVideoId = currentVideo?.id
     val isCurrentLiked = currentVideoId != null && likedVideoIds.contains(currentVideoId)
-    val currentDisplayLikes = (currentVideo?.initialLikes ?: 0) + if (isCurrentLiked) 1 else 0
     val currentComments = currentVideoId?.let { commentsByVideo[it].orEmpty() }.orEmpty()
+
+    val videoUploadLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Throwable) {
+            }
+
+            val authorName = profile.nickname.ifBlank { "@viewer" }
+            val newVideo = VideoItem(
+                id = "local_${System.currentTimeMillis()}",
+                author = authorName,
+                description = if (isEn) "Uploaded from device" else "Загружено с устройства",
+                videoUrl = uri.toString(),
+                initialLikes = 0,
+                isLocal = true
+            )
+            val updatedCustom = listOf(newVideo) + customVideos
+            customVideos = updatedCustom
+            ProfileStorage.saveCustomVideos(context, updatedCustom)
+
+            currentScreen = AppScreen.FEED
+            statusText = if (isEn) "Video added to feed" else "Видео добавлено в ленту"
+            pushNotification(
+                if (isEn) "Video uploaded" else "Видео загружено",
+                if (isEn) "$authorName added a video to the feed" else "$authorName добавил(а) ролик в ленту"
+            )
+            coroutineScope.launch {
+                pagerState.scrollToPage(0)
+            }
+        }
+    }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -511,9 +687,9 @@ fun MainAppContainer(videos: List<VideoItem>) {
         missingPermissionsCount = stillMissing.size
         val grantedNow = results.count { it.value }
         statusText = if (stillMissing.isEmpty()) {
-            "Разрешения выданы"
+            if (isEn) "Permissions granted" else "Разрешения выданы"
         } else {
-            "Выдано разрешений: $grantedNow из ${results.size}"
+            if (isEn) "Granted: $grantedNow of ${results.size}" else "Выдано разрешений: $grantedNow из ${results.size}"
         }
     }
 
@@ -532,7 +708,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
     }
 
     val toggleCurrentLike: () -> Unit = {
-        if (currentVideoId != null) {
+        if (currentVideoId != null && currentVideo != null) {
             val updated = if (isCurrentLiked) {
                 likedVideoIds - currentVideoId
             } else {
@@ -540,12 +716,18 @@ fun MainAppContainer(videos: List<VideoItem>) {
             }
             likedVideoIds = updated
             ProfileStorage.saveLikedIds(context, updated)
+            if (!isCurrentLiked) {
+                pushNotification(
+                    if (isEn) "New like" else "Новый лайк",
+                    if (isEn) "You liked ${currentVideo.author}" else "Вы оценили ролик ${currentVideo.author}"
+                )
+            }
         }
     }
 
     val addCommentToCurrent: (String) -> Unit = { rawText ->
         val cleanText = rawText.trim()
-        if (currentVideoId != null && cleanText.isNotEmpty()) {
+        if (currentVideoId != null && currentVideo != null && cleanText.isNotEmpty()) {
             val newItem = VideoComment(
                 id = "${currentVideoId}_${System.currentTimeMillis()}",
                 author = profile.nickname.ifBlank { "@viewer" },
@@ -557,34 +739,45 @@ fun MainAppContainer(videos: List<VideoItem>) {
             }
             commentsByVideo = updatedMap
             ProfileStorage.saveComments(context, updatedMap)
+            pushNotification(
+                if (isEn) "Comment posted" else "Комментарий добавлен",
+                "${currentVideo.author}: $cleanText"
+            )
         }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(screenBg)) {
         when (currentScreen) {
+            AppScreen.NOTIFICATIONS -> {
+                NotificationsScreen(
+                    isEn = isEn,
+                    notifications = notifications,
+                    onBackToFeed = { currentScreen = AppScreen.FEED },
+                    onClearAll = {
+                        notifications = emptyList()
+                        ProfileStorage.saveNotifications(context, emptyList())
+                        statusText = if (isEn) "Notifications cleared" else "Оповещения очищены"
+                    }
+                )
+            }
+
             AppScreen.PROFILE -> {
                 ProfileScreen(
+                    isEn = isEn,
                     profile = profile,
                     likedVideos = likedVideos,
                     totalVideosCount = videos.size,
                     missingPermissionsCount = missingPermissionsCount,
-                    onBackToFeed = {
-                        isQuickMenuOpen = false
-                        currentScreen = AppScreen.FEED
-                    },
-                    onOpenSettings = {
-                        isQuickMenuOpen = false
-                        currentScreen = AppScreen.SETTINGS
-                    },
+                    onBackToFeed = { currentScreen = AppScreen.FEED },
+                    onOpenSettings = { currentScreen = AppScreen.SETTINGS },
                     onSaveProfile = { updated ->
                         ProfileStorage.save(context, updated)
                         profile = ProfileStorage.load(context)
-                        statusText = "Профиль сохранён"
+                        statusText = if (isEn) "Profile saved" else "Профиль сохранён"
                     },
                     onOpenLikedVideo = { videoId ->
                         val targetIndex = videos.indexOfFirst { it.id == videoId }
                         if (targetIndex >= 0) {
-                            isQuickMenuOpen = false
                             currentScreen = AppScreen.FEED
                             coroutineScope.launch {
                                 pagerState.scrollToPage(targetIndex)
@@ -601,35 +794,31 @@ fun MainAppContainer(videos: List<VideoItem>) {
                         if (pending.isNotEmpty()) {
                             permissionsLauncher.launch(pending.toTypedArray())
                         } else {
-                            statusText = "Все разрешения уже выданы"
+                            statusText = if (isEn) "All permissions granted" else "Все разрешения уже выданы"
                         }
                     },
                     onClearCache = {
                         LocalVideoCache.clearCacheNow(context)
-                        statusText = "Кэш видео очищен"
+                        statusText = if (isEn) "Video cache cleared" else "Кэш видео очищен"
                     }
                 )
             }
 
             AppScreen.SETTINGS -> {
                 SettingsScreen(
+                    isEn = isEn,
                     settings = settings,
-                    onBackToProfile = {
-                        isQuickMenuOpen = false
-                        currentScreen = AppScreen.PROFILE
-                    },
-                    onBackToFeed = {
-                        isQuickMenuOpen = false
-                        currentScreen = AppScreen.FEED
-                    },
+                    onBackToProfile = { currentScreen = AppScreen.PROFILE },
+                    onBackToFeed = { currentScreen = AppScreen.FEED },
                     onUpdateSettings = { updated ->
                         ProfileStorage.saveSettings(context, updated)
                         settings = updated
-                        statusText = "Настройки обновлены"
+                        val nextEn = updated.language == "English"
+                        statusText = if (nextEn) "Settings saved" else "Настройки сохранены"
                     },
                     onClearCache = {
                         LocalVideoCache.clearCacheNow(context)
-                        statusText = "Кэш видео очищен"
+                        statusText = if (isEn) "Video cache cleared" else "Кэш видео очищен"
                     }
                 )
             }
@@ -650,6 +839,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
 
                     VideoPageItem(
                         video = video,
+                        isEn = isEn,
                         pageIndex = pageIndex,
                         totalCount = videos.size,
                         isActive = isCurrentPage,
@@ -660,31 +850,16 @@ fun MainAppContainer(videos: List<VideoItem>) {
                         displayLikes = displayLikes,
                         commentsCount = commentsCount,
                         onToggleLike = toggleCurrentLike,
-                        onOpenComments = {
-                            isQuickMenuOpen = false
-                            isCommentsOpen = true
-                        }
+                        onOpenComments = { isCommentsOpen = true },
+                        onToggleMute = { isMuted = !isMuted }
                     )
                 }
             }
         }
 
-        if (isQuickMenuOpen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        isQuickMenuOpen = false
-                    }
-            )
-        }
-
         if (isCommentsOpen && currentScreen == AppScreen.FEED && currentVideo != null) {
             CommentsBottomSheet(
+                isEn = isEn,
                 video = currentVideo,
                 comments = currentComments,
                 onDismiss = { isCommentsOpen = false },
@@ -693,46 +868,19 @@ fun MainAppContainer(videos: List<VideoItem>) {
         }
 
         if (!isCommentsOpen) {
-            ExperimentDock(
+            FourTabBottomBar(
                 currentScreen = currentScreen,
-                isQuickMenuOpen = isQuickMenuOpen,
-                isMuted = isMuted,
-                isCurrentLiked = isCurrentLiked,
-                currentDisplayLikes = currentDisplayLikes,
-                currentCommentsCount = currentComments.size,
-                onToggleQuickMenu = { isQuickMenuOpen = !isQuickMenuOpen },
-                onSelectFeed = {
-                    isQuickMenuOpen = false
-                    currentScreen = AppScreen.FEED
-                },
-                onSelectProfile = {
-                    isQuickMenuOpen = false
-                    currentScreen = AppScreen.PROFILE
-                },
-                onSelectSettings = {
-                    isQuickMenuOpen = false
-                    currentScreen = AppScreen.SETTINGS
-                },
-                onOpenComments = {
-                    isQuickMenuOpen = false
-                    isCommentsOpen = true
-                },
-                onToggleLike = {
-                    toggleCurrentLike()
-                },
-                onToggleMute = {
-                    isMuted = !isMuted
-                },
-                onClearCache = {
-                    LocalVideoCache.clearCacheNow(context)
-                    isQuickMenuOpen = false
-                    statusText = "Кэш видео очищен"
-                },
+                isEn = isEn,
+                unreadNotificationsCount = notifications.size,
+                onSelectFeed = { currentScreen = AppScreen.FEED },
+                onSelectNotifications = { currentScreen = AppScreen.NOTIFICATIONS },
+                onUploadVideo = { videoUploadLauncher.launch("video/*") },
+                onSelectProfile = { currentScreen = AppScreen.PROFILE },
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             )
         }
 
@@ -755,6 +903,267 @@ fun MainAppContainer(videos: List<VideoItem>) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FourTabBottomBar(
+    currentScreen: AppScreen,
+    isEn: Boolean,
+    unreadNotificationsCount: Int,
+    onSelectFeed: () -> Unit,
+    onSelectNotifications: () -> Unit,
+    onUploadVideo: () -> Unit,
+    onSelectProfile: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = GraphiteSurface.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, SubtleHairline),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            BottomNavTabItem(
+                icon = Icons.Filled.SmartDisplay,
+                label = if (isEn) "Feed" else "Лента",
+                selected = currentScreen == AppScreen.FEED,
+                onClick = onSelectFeed,
+                modifier = Modifier.weight(1f)
+            )
+
+            BottomNavTabItem(
+                icon = Icons.Filled.Notifications,
+                label = if (isEn) "Alerts" else "Оповещения",
+                selected = currentScreen == AppScreen.NOTIFICATIONS,
+                badgeCount = unreadNotificationsCount,
+                onClick = onSelectNotifications,
+                modifier = Modifier.weight(1f)
+            )
+
+            BottomNavTabItem(
+                icon = Icons.Filled.AddCircleOutline,
+                label = if (isEn) "Upload" else "Загрузить",
+                selected = false,
+                isAccentAction = true,
+                onClick = onUploadVideo,
+                modifier = Modifier.weight(1f)
+            )
+
+            BottomNavTabItem(
+                icon = Icons.Filled.Person,
+                label = if (isEn) "Profile" else "Профиль",
+                selected = currentScreen == AppScreen.PROFILE || currentScreen == AppScreen.SETTINGS,
+                onClick = onSelectProfile,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomNavTabItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0,
+    isAccentAction: Boolean = false
+) {
+    val bgColor = when {
+        selected -> GraphiteElevated
+        isAccentAction -> SteelCyan.copy(alpha = 0.14f)
+        else -> Color.Transparent
+    }
+    val contentColor = when {
+        selected || isAccentAction -> SteelCyan
+        else -> Color.White.copy(alpha = 0.7f)
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(bgColor)
+            .clickable { onClick() }
+            .padding(vertical = 7.dp, horizontal = 4.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp)
+            )
+            if (badgeCount > 0) {
+                Text(
+                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                    color = SteelCyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 10.sp,
+            fontWeight = if (selected || isAccentAction) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun NotificationsScreen(
+    isEn: Boolean,
+    notifications: List<AppNotificationItem>,
+    onBackToFeed: () -> Unit,
+    onClearAll: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = GraphiteSurface,
+                border = BorderStroke(1.dp, SubtleHairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconButton(onClick = onBackToFeed) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = if (isEn) "Back to feed" else "Назад в ленту",
+                                tint = Color.White
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GraphiteElevated)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isEn) "Notifications" else "Оповещения",
+                                color = SteelCyan,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (notifications.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onClearAll() }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = if (isEn) "Clear" else "Очистить",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (notifications.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = GraphiteSurface,
+                    border = BorderStroke(1.dp, SubtleHairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isEn) {
+                            "No alerts yet. Likes, comments and uploaded videos will appear here."
+                        } else {
+                            "Оповещений пока нет. Здесь появятся лайки, комментарии и загруженные в ленту ролики."
+                        },
+                        color = Color.White.copy(alpha = 0.68f),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        } else {
+            items(notifications, key = { it.id }) { item ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = GraphiteSurface,
+                    border = BorderStroke(1.dp, SubtleHairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                color = SteelCyan,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = item.subtitle,
+                                color = Color.White.copy(alpha = 0.82f),
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = item.timeLabel,
+                            color = Color.White.copy(alpha = 0.5f),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
             }
         }
     }
@@ -858,7 +1267,7 @@ private fun AnimatedAvatarBadge(
             if (avatarBitmap != null) {
                 Image(
                     bitmap = avatarBitmap.asImageBitmap(),
-                    contentDescription = "Аватар профиля",
+                    contentDescription = "Avatar",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -878,6 +1287,7 @@ private fun AnimatedAvatarBadge(
 
 @Composable
 private fun CommentsBottomSheet(
+    isEn: Boolean,
     video: VideoItem,
     comments: List<VideoComment>,
     onDismiss: () -> Unit,
@@ -923,7 +1333,7 @@ private fun CommentsBottomSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Комментарии (${comments.size})",
+                            text = if (isEn) "Comments (${comments.size})" else "Комментарии (${comments.size})",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -940,7 +1350,7 @@ private fun CommentsBottomSheet(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Закрыть комментарии",
+                            contentDescription = if (isEn) "Close" else "Закрыть",
                             tint = Color.White.copy(alpha = 0.85f)
                         )
                     }
@@ -959,7 +1369,11 @@ private fun CommentsBottomSheet(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Комментариев пока нет. Напиши первый ниже.",
+                                    text = if (isEn) {
+                                        "No comments yet. Write the first one below."
+                                    } else {
+                                        "Комментариев пока нет. Напиши первый ниже."
+                                    },
                                     color = Color.White.copy(alpha = 0.65f),
                                     fontSize = 13.sp,
                                     modifier = Modifier.padding(14.dp)
@@ -1008,7 +1422,7 @@ private fun CommentsBottomSheet(
                         onValueChange = { inputText = it },
                         placeholder = {
                             Text(
-                                text = "Добавить комментарий...",
+                                text = if (isEn) "Add a comment..." else "Добавить комментарий...",
                                 color = Color.White.copy(alpha = 0.45f),
                                 fontSize = 13.sp
                             )
@@ -1039,7 +1453,7 @@ private fun CommentsBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Отправить",
+                            contentDescription = if (isEn) "Send" else "Отправить",
                             tint = if (inputText.isNotBlank()) Color.Black else Color.White.copy(alpha = 0.45f),
                             modifier = Modifier.size(20.dp)
                         )
@@ -1051,281 +1465,8 @@ private fun CommentsBottomSheet(
 }
 
 @Composable
-private fun ExperimentDock(
-    currentScreen: AppScreen,
-    isQuickMenuOpen: Boolean,
-    isMuted: Boolean,
-    isCurrentLiked: Boolean,
-    currentDisplayLikes: Int,
-    currentCommentsCount: Int,
-    onToggleQuickMenu: () -> Unit,
-    onSelectFeed: () -> Unit,
-    onSelectProfile: () -> Unit,
-    onSelectSettings: () -> Unit,
-    onOpenComments: () -> Unit,
-    onToggleLike: () -> Unit,
-    onToggleMute: () -> Unit,
-    onClearCache: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isFeed = currentScreen == AppScreen.FEED
-    val isProfile = currentScreen == AppScreen.PROFILE
-    val isSettings = currentScreen == AppScreen.SETTINGS
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalAlignment = Alignment.Start
-    ) {
-        if (isQuickMenuOpen) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = GraphiteElevated,
-                border = BorderStroke(1.dp, SubtleHairline),
-                modifier = Modifier.width(238.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    DockMenuActionRow(
-                        icon = Icons.Filled.SmartDisplay,
-                        title = "Лента",
-                        active = isFeed,
-                        onClick = onSelectFeed
-                    )
-                    DockMenuActionRow(
-                        icon = Icons.Filled.Person,
-                        title = "Профиль",
-                        active = isProfile,
-                        onClick = onSelectProfile
-                    )
-                    DockMenuActionRow(
-                        icon = Icons.Filled.Settings,
-                        title = "Настройки",
-                        active = isSettings,
-                        onClick = onSelectSettings
-                    )
-                    if (isFeed) {
-                        DockMenuActionRow(
-                            icon = Icons.Filled.ChatBubbleOutline,
-                            title = "Комментарии ($currentCommentsCount)",
-                            active = false,
-                            onClick = onOpenComments
-                        )
-                        DockMenuActionRow(
-                            icon = if (isCurrentLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            title = if (isCurrentLiked) "Убрать лайк ($currentDisplayLikes)" else "Лайк ($currentDisplayLikes)",
-                            active = isCurrentLiked,
-                            onClick = onToggleLike
-                        )
-                        DockMenuActionRow(
-                            icon = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                            title = if (isMuted) "Включить звук" else "Выключить звук",
-                            active = false,
-                            onClick = onToggleMute
-                        )
-                    }
-                    DockMenuActionRow(
-                        icon = Icons.Filled.DeleteSweep,
-                        title = "Очистить кэш",
-                        active = false,
-                        onClick = onClearCache
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = CircleShape,
-                        ambientColor = SteelCyan,
-                        spotColor = SteelCyanDeep
-                    )
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(SteelCyan, SteelCyanDeep)
-                        )
-                    )
-                    .clickable { onToggleQuickMenu() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isQuickMenuOpen) Icons.Filled.Close else Icons.Filled.Add,
-                    contentDescription = "Меню действий",
-                    tint = Color.Black,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = GraphiteSurface.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, SubtleHairline),
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    DockTabChip(
-                        icon = Icons.Filled.SmartDisplay,
-                        label = "Лента",
-                        selected = isFeed,
-                        onClick = onSelectFeed
-                    )
-
-                    if (isFeed) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { onOpenComments() }
-                                .padding(horizontal = 9.dp, vertical = 7.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ChatBubbleOutline,
-                                contentDescription = "Комментарии",
-                                tint = Color.White.copy(alpha = 0.82f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = currentCommentsCount.toString(),
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable { onToggleMute() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                contentDescription = "Звук",
-                                tint = if (isMuted) SteelCyan else Color.White.copy(alpha = 0.78f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else {
-                        DockTabChip(
-                            icon = Icons.Filled.Settings,
-                            label = "Настройки",
-                            selected = isSettings,
-                            onClick = onSelectSettings
-                        )
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(if (isProfile) GraphiteElevated else GraphiteSurface.copy(alpha = 0.94f))
-                    .clickable { onSelectProfile() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Person,
-                    contentDescription = "Личный профиль",
-                    tint = if (isProfile) SteelCyan else Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockTabChip(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val bgColor = if (selected) GraphiteElevated else Color.Transparent
-    val tintColor = if (selected) SteelCyan else Color.White.copy(alpha = 0.68f)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(bgColor)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tintColor,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = label,
-            color = tintColor,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun DockMenuActionRow(
-    icon: ImageVector,
-    title: String,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (active) GraphiteSurface else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (active) SteelCyan else Color.White.copy(alpha = 0.85f),
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = title,
-            color = if (active) SteelCyan else Color.White,
-            fontSize = 13.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
 fun ProfileScreen(
+    isEn: Boolean,
     profile: ProfileData,
     likedVideos: List<VideoItem>,
     totalVideosCount: Int,
@@ -1381,7 +1522,7 @@ fun ProfileScreen(
                         IconButton(onClick = onBackToFeed) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Назад в ленту",
+                                contentDescription = if (isEn) "Back" else "Назад",
                                 tint = Color.White
                             )
                         }
@@ -1392,7 +1533,7 @@ fun ProfileScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "Профиль",
+                                text = if (isEn) "Profile" else "Профиль",
                                 color = SteelCyan,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -1407,7 +1548,7 @@ fun ProfileScreen(
                         IconButton(onClick = onOpenSettings) {
                             Icon(
                                 imageVector = Icons.Filled.Settings,
-                                contentDescription = "Настройки",
+                                contentDescription = if (isEn) "Settings" else "Настройки",
                                 tint = SteelCyan
                             )
                         }
@@ -1418,7 +1559,7 @@ fun ProfileScreen(
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Text(
-                                text = "В ленту",
+                                text = if (isEn) "Feed" else "В ленту",
                                 color = Color.White.copy(alpha = 0.8f),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
@@ -1457,7 +1598,7 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = bioInput.ifBlank { "Без описания" },
+                            text = bioInput.ifBlank { if (isEn) "No bio" else "Без описания" },
                             color = Color.White.copy(alpha = 0.7f),
                             fontSize = 13.sp,
                             maxLines = 2,
@@ -1465,7 +1606,11 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Анимация: ${avatarStyleInput.title}",
+                            text = if (isEn) {
+                                "Animation: ${avatarStyleInput.label(true)}"
+                            } else {
+                                "Анимация: ${avatarStyleInput.label(false)}"
+                            },
                             color = SteelCyan,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -1492,7 +1637,7 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Аватар и стиль анимации",
+                            text = if (isEn) "Avatar & animation style" else "Аватар и стиль анимации",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -1506,7 +1651,7 @@ fun ProfileScreen(
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = "Сброс",
+                                        text = if (isEn) "Reset" else "Сброс",
                                         color = Color.White.copy(alpha = 0.65f),
                                         fontSize = 12.sp
                                     )
@@ -1530,7 +1675,7 @@ fun ProfileScreen(
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
-                                        text = "Выбрать фото",
+                                        text = if (isEn) "Pick photo" else "Выбрать фото",
                                         color = SteelCyan,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -1556,7 +1701,7 @@ fun ProfileScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = style.title,
+                                    text = style.label(isEn),
                                     color = if (selected) SteelCyan else Color.White.copy(alpha = 0.72f),
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -1576,17 +1721,21 @@ fun ProfileScreen(
             ) {
                 StatPillCard(
                     value = likedVideos.size.toString(),
-                    label = "Лайки",
+                    label = if (isEn) "Likes" else "Лайки",
                     modifier = Modifier.weight(1f)
                 )
                 StatPillCard(
                     value = totalVideosCount.toString(),
-                    label = "Видео",
+                    label = if (isEn) "Videos" else "Видео",
                     modifier = Modifier.weight(1f)
                 )
                 StatPillCard(
-                    value = if (missingPermissionsCount == 0) "ОК" else missingPermissionsCount.toString(),
-                    label = if (missingPermissionsCount == 0) "Доступы" else "Нет прав",
+                    value = if (missingPermissionsCount == 0) "OK" else missingPermissionsCount.toString(),
+                    label = if (isEn) {
+                        if (missingPermissionsCount == 0) "Access" else "Missing"
+                    } else {
+                        if (missingPermissionsCount == 0) "Доступы" else "Нет прав"
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1596,7 +1745,7 @@ fun ProfileScreen(
             OutlinedTextField(
                 value = nicknameInput,
                 onValueChange = { nicknameInput = it },
-                label = { Text("Имя профиля") },
+                label = { Text(if (isEn) "Profile name" else "Имя профиля") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -1617,7 +1766,7 @@ fun ProfileScreen(
             OutlinedTextField(
                 value = bioInput,
                 onValueChange = { bioInput = it },
-                label = { Text("Статус") },
+                label = { Text(if (isEn) "Status" else "Статус") },
                 maxLines = 2,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -1656,7 +1805,7 @@ fun ProfileScreen(
                 )
             ) {
                 Text(
-                    text = "Сохранить профиль",
+                    text = if (isEn) "Save profile" else "Сохранить профиль",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp
                 )
@@ -1687,7 +1836,7 @@ fun ProfileScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Разрешения",
+                        text = if (isEn) "Permissions" else "Разрешения",
                         color = Color.White,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -1714,7 +1863,7 @@ fun ProfileScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Очистить кэш",
+                        text = if (isEn) "Clear cache" else "Очистить кэш",
                         color = Color.White,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -1726,7 +1875,7 @@ fun ProfileScreen(
 
         item {
             Text(
-                text = "Понравившиеся видео",
+                text = if (isEn) "Liked videos" else "Понравившиеся видео",
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
@@ -1743,7 +1892,11 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Пока нет понравившихся роликов. Отметь видео лайком в ленте, чтобы открыть его здесь.",
+                        text = if (isEn) {
+                            "No liked videos yet. Like any video in the feed to open it here."
+                        } else {
+                            "Пока нет понравившихся роликов. Отметь видео лайком в ленте, чтобы открыть его здесь."
+                        },
                         color = Color.White.copy(alpha = 0.68f),
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
@@ -1788,7 +1941,7 @@ fun ProfileScreen(
                         IconButton(onClick = { onRemoveLikedVideo(item.id) }) {
                             Icon(
                                 imageVector = Icons.Filled.Favorite,
-                                contentDescription = "Убрать лайк",
+                                contentDescription = if (isEn) "Unlike" else "Убрать лайк",
                                 tint = SteelCyan
                             )
                         }
@@ -1801,6 +1954,7 @@ fun ProfileScreen(
 
 @Composable
 fun SettingsScreen(
+    isEn: Boolean,
     settings: AppSettingsData,
     onBackToProfile: () -> Unit,
     onBackToFeed: () -> Unit,
@@ -1841,7 +1995,7 @@ fun SettingsScreen(
                         IconButton(onClick = onBackToProfile) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Назад в профиль",
+                                contentDescription = if (isEn) "Back" else "Назад",
                                 tint = Color.White
                             )
                         }
@@ -1852,7 +2006,7 @@ fun SettingsScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "Настройки",
+                                text = if (isEn) "Settings" else "Настройки",
                                 color = SteelCyan,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -1867,7 +2021,7 @@ fun SettingsScreen(
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = "В ленту",
+                            text = if (isEn) "Feed" else "В ленту",
                             color = Color.White.copy(alpha = 0.8f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
@@ -1879,27 +2033,32 @@ fun SettingsScreen(
 
         item {
             OptionSelectorCard(
-                title = "Тема оформления",
+                title = if (isEn) "Theme" else "Тема оформления",
                 options = themes,
                 selectedValue = settings.themeName,
+                displayLabel = { raw ->
+                    if (!isEn) raw else if (raw == "Графит") "Graphite" else "Obsidian"
+                },
                 onSelect = { onUpdateSettings(settings.copy(themeName = it)) }
             )
         }
 
         item {
             OptionSelectorCard(
-                title = "Язык интерфейса",
+                title = if (isEn) "Interface language" else "Язык интерфейса",
                 options = languages,
                 selectedValue = settings.language,
+                displayLabel = { it },
                 onSelect = { onUpdateSettings(settings.copy(language = it)) }
             )
         }
 
         item {
             OptionSelectorCard(
-                title = "Регион",
+                title = if (isEn) "Region" else "Регион",
                 options = regions,
                 selectedValue = settings.region,
+                displayLabel = { it },
                 onSelect = { onUpdateSettings(settings.copy(region = it)) }
             )
         }
@@ -1922,13 +2081,17 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Автовоспроизведение",
+                                text = if (isEn) "Autoplay" else "Автовоспроизведение",
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Запускать видео при открытии экрана в ленте",
+                                text = if (isEn) {
+                                    "Start playing automatically when swiping in feed"
+                                } else {
+                                    "Запускать видео при открытии экрана в ленте"
+                                },
                                 color = Color.White.copy(alpha = 0.65f),
                                 fontSize = 12.sp
                             )
@@ -1952,13 +2115,17 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Зацикливать видео",
+                                text = if (isEn) "Loop videos" else "Зацикливать видео",
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Повторять текущий ролик по кругу",
+                                text = if (isEn) {
+                                    "Repeat current video continuously"
+                                } else {
+                                    "Повторять текущий ролик по кругу"
+                                },
                                 color = Color.White.copy(alpha = 0.65f),
                                 fontSize = 12.sp
                             )
@@ -1996,7 +2163,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Очистить кэш видео",
+                    text = if (isEn) "Clear video cache" else "Очистить кэш видео",
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
@@ -2011,6 +2178,7 @@ private fun OptionSelectorCard(
     title: String,
     options: List<String>,
     selectedValue: String,
+    displayLabel: (String) -> String,
     onSelect: (String) -> Unit
 ) {
     Surface(
@@ -2045,7 +2213,7 @@ private fun OptionSelectorCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = option,
+                            text = displayLabel(option),
                             color = if (selected) SteelCyan else Color.White.copy(alpha = 0.72f),
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -2094,6 +2262,7 @@ private fun StatPillCard(
 @Composable
 fun VideoPageItem(
     video: VideoItem,
+    isEn: Boolean,
     pageIndex: Int,
     totalCount: Int,
     isActive: Boolean,
@@ -2104,7 +2273,8 @@ fun VideoPageItem(
     displayLikes: Int,
     commentsCount: Int,
     onToggleLike: () -> Unit,
-    onOpenComments: () -> Unit
+    onOpenComments: () -> Unit,
+    onToggleMute: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -2395,7 +2565,7 @@ fun VideoPageItem(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Ошибка плеера (${details.code})",
+                        text = if (isEn) "Player error (${details.code})" else "Ошибка плеера (${details.code})",
                         color = AlertCoral,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2409,7 +2579,7 @@ fun VideoPageItem(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Сообщение: ${details.message}",
+                        text = if (isEn) "Message: ${details.message}" else "Сообщение: ${details.message}",
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
@@ -2418,21 +2588,12 @@ fun VideoPageItem(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Причина: ${details.causeInfo}",
+                        text = if (isEn) "Cause: ${details.causeInfo}" else "Причина: ${details.causeInfo}",
                         color = Color.White.copy(alpha = 0.8f),
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = details.sourceInfo,
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -2443,7 +2604,7 @@ fun VideoPageItem(
                             contentColor = Color.Black
                         )
                     ) {
-                        Text(text = "Повторить")
+                        Text(text = if (isEn) "Retry" else "Повторить")
                     }
                 }
             }
@@ -2460,7 +2621,7 @@ fun VideoPageItem(
             ) {
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = "Пауза",
+                    contentDescription = if (isEn) "Paused" else "Пауза",
                     tint = SteelCyan,
                     modifier = Modifier.size(40.dp)
                 )
@@ -2520,7 +2681,7 @@ fun VideoPageItem(
                         ) {
                             Icon(
                                 imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Лайк",
+                                contentDescription = if (isEn) "Like" else "Лайк",
                                 tint = if (isLiked) SteelCyan else Color.White.copy(alpha = 0.88f),
                                 modifier = Modifier.size(22.dp)
                             )
@@ -2546,7 +2707,7 @@ fun VideoPageItem(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.ChatBubbleOutline,
-                                contentDescription = "Комментарии",
+                                contentDescription = if (isEn) "Comments" else "Комментарии",
                                 tint = Color.White.copy(alpha = 0.88f),
                                 modifier = Modifier.size(21.dp)
                             )
@@ -2558,6 +2719,22 @@ fun VideoPageItem(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(GraphiteSurface.copy(alpha = 0.9f))
+                            .clickable { onToggleMute() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                            contentDescription = if (isEn) "Sound" else "Звук",
+                            tint = if (isMuted) SteelCyan else Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
