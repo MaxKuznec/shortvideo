@@ -29,7 +29,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
@@ -81,6 +83,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
 
@@ -105,11 +109,18 @@ data class ProfileData(
     val bio: String
 )
 
+data class VideoComment(
+    val id: String,
+    val author: String,
+    val text: String
+)
+
 object ProfileStorage {
     private const val PREFS_NAME = "shortvideo_profile_prefs"
     private const val KEY_NICKNAME = "nickname"
     private const val KEY_BIO = "bio"
     private const val KEY_LIKED_IDS = "liked_video_ids"
+    private const val KEY_COMMENTS_JSON = "video_comments_json"
 
     fun load(context: Context): ProfileData {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -139,6 +150,58 @@ object ProfileStorage {
             .edit()
             .putStringSet(KEY_LIKED_IDS, ids)
             .apply()
+    }
+
+    fun loadComments(context: Context): Map<String, List<VideoComment>> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_COMMENTS_JSON, null) ?: return emptyMap()
+        return try {
+            val root = JSONObject(raw)
+            val result = mutableMapOf<String, List<VideoComment>>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val videoId = keys.next()
+                val arr = root.optJSONArray(videoId) ?: continue
+                val list = mutableListOf<VideoComment>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").orEmpty()
+                    val author = obj.optString("author").orEmpty().ifBlank { "@viewer" }
+                    val text = obj.optString("text").orEmpty()
+                    if (id.isNotBlank() && text.isNotBlank()) {
+                        list.add(VideoComment(id = id, author = author, text = text))
+                    }
+                }
+                result[videoId] = list
+            }
+            result
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
+    fun saveComments(context: Context, commentsByVideo: Map<String, List<VideoComment>>) {
+        try {
+            val root = JSONObject()
+            commentsByVideo.forEach { (videoId, comments) ->
+                val arr = JSONArray()
+                comments.forEach { item ->
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", item.id)
+                            put("author", item.author)
+                            put("text", item.text)
+                        }
+                    )
+                }
+                root.put(videoId, arr)
+            }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_COMMENTS_JSON, root.toString())
+                .apply()
+        } catch (_: Throwable) {
+        }
     }
 }
 
@@ -324,8 +387,10 @@ fun MainAppContainer(videos: List<VideoItem>) {
 
     var isProfileOpen by remember { mutableStateOf(false) }
     var isQuickMenuOpen by remember { mutableStateOf(false) }
+    var isCommentsOpen by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var likedVideoIds by remember { mutableStateOf(ProfileStorage.loadLikedIds(context)) }
+    var commentsByVideo by remember { mutableStateOf(ProfileStorage.loadComments(context)) }
     var profile by remember { mutableStateOf(ProfileStorage.load(context)) }
     var missingPermissionsCount by remember {
         mutableIntStateOf(AppPermissionsHelper.missingPermissions(context).size)
@@ -340,6 +405,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
     val currentVideoId = currentVideo?.id
     val isCurrentLiked = currentVideoId != null && likedVideoIds.contains(currentVideoId)
     val currentDisplayLikes = (currentVideo?.initialLikes ?: 0) + if (isCurrentLiked) 1 else 0
+    val currentComments = currentVideoId?.let { commentsByVideo[it].orEmpty() }.orEmpty()
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -377,6 +443,23 @@ fun MainAppContainer(videos: List<VideoItem>) {
             }
             likedVideoIds = updated
             ProfileStorage.saveLikedIds(context, updated)
+        }
+    }
+
+    val addCommentToCurrent: (String) -> Unit = { rawText ->
+        val cleanText = rawText.trim()
+        if (currentVideoId != null && cleanText.isNotEmpty()) {
+            val newItem = VideoComment(
+                id = "${currentVideoId}_${System.currentTimeMillis()}",
+                author = profile.nickname.ifBlank { "@viewer" },
+                text = cleanText
+            )
+            val updatedList = commentsByVideo[currentVideoId].orEmpty() + newItem
+            val updatedMap = commentsByVideo.toMutableMap().apply {
+                put(currentVideoId, updatedList)
+            }
+            commentsByVideo = updatedMap
+            ProfileStorage.saveComments(context, updatedMap)
         }
     }
 
@@ -431,14 +514,25 @@ fun MainAppContainer(videos: List<VideoItem>) {
                 beyondBoundsPageCount = 1
             ) { pageIndex ->
                 val video = videos[pageIndex]
-                val isCurrentPage = pagerState.currentPage == pageIndex && !isProfileOpen
+                val isCurrentPage = pagerState.currentPage == pageIndex && !isProfileOpen && !isCommentsOpen
+                val isLiked = likedVideoIds.contains(video.id)
+                val displayLikes = video.initialLikes + if (isLiked) 1 else 0
+                val commentsCount = commentsByVideo[video.id].orEmpty().size
 
                 VideoPageItem(
                     video = video,
                     pageIndex = pageIndex,
                     totalCount = videos.size,
                     isActive = isCurrentPage,
-                    isMuted = isMuted
+                    isMuted = isMuted,
+                    isLiked = isLiked,
+                    displayLikes = displayLikes,
+                    commentsCount = commentsCount,
+                    onToggleLike = toggleCurrentLike,
+                    onOpenComments = {
+                        isQuickMenuOpen = false
+                        isCommentsOpen = true
+                    }
                 )
             }
         }
@@ -457,37 +551,54 @@ fun MainAppContainer(videos: List<VideoItem>) {
             )
         }
 
-        ExperimentDock(
-            isProfileOpen = isProfileOpen,
-            isQuickMenuOpen = isQuickMenuOpen,
-            isMuted = isMuted,
-            isCurrentLiked = isCurrentLiked,
-            currentDisplayLikes = currentDisplayLikes,
-            onToggleQuickMenu = { isQuickMenuOpen = !isQuickMenuOpen },
-            onSelectFeed = {
-                isQuickMenuOpen = false
-                isProfileOpen = false
-            },
-            onSelectProfile = {
-                isQuickMenuOpen = false
-                isProfileOpen = true
-            },
-            onToggleLike = {
-                toggleCurrentLike()
-            },
-            onToggleMute = {
-                isMuted = !isMuted
-            },
-            onClearCache = {
-                LocalVideoCache.clearCacheNow(context)
-                isQuickMenuOpen = false
-                statusText = "Кэш видео очищен"
-            },
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
-        )
+        if (isCommentsOpen && !isProfileOpen && currentVideo != null) {
+            CommentsBottomSheet(
+                video = currentVideo,
+                comments = currentComments,
+                onDismiss = { isCommentsOpen = false },
+                onSendComment = addCommentToCurrent
+            )
+        }
+
+        if (!isCommentsOpen) {
+            ExperimentDock(
+                isProfileOpen = isProfileOpen,
+                isQuickMenuOpen = isQuickMenuOpen,
+                isMuted = isMuted,
+                isCurrentLiked = isCurrentLiked,
+                currentDisplayLikes = currentDisplayLikes,
+                currentCommentsCount = currentComments.size,
+                onToggleQuickMenu = { isQuickMenuOpen = !isQuickMenuOpen },
+                onSelectFeed = {
+                    isQuickMenuOpen = false
+                    isProfileOpen = false
+                },
+                onSelectProfile = {
+                    isQuickMenuOpen = false
+                    isProfileOpen = true
+                },
+                onOpenComments = {
+                    isQuickMenuOpen = false
+                    isCommentsOpen = true
+                },
+                onToggleLike = {
+                    toggleCurrentLike()
+                },
+                onToggleMute = {
+                    isMuted = !isMuted
+                },
+                onClearCache = {
+                    LocalVideoCache.clearCacheNow(context)
+                    isQuickMenuOpen = false
+                    statusText = "Кэш видео очищен"
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+            )
+        }
 
         if (statusText != null) {
             Surface(
@@ -514,15 +625,191 @@ fun MainAppContainer(videos: List<VideoItem>) {
 }
 
 @Composable
+private fun CommentsBottomSheet(
+    video: VideoItem,
+    comments: List<VideoComment>,
+    onDismiss: () -> Unit,
+    onSendComment: (String) -> Unit
+) {
+    var inputText by remember(video.id) { mutableStateOf("") }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.58f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                onDismiss()
+            }
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = GraphiteSurface,
+            border = BorderStroke(1.dp, SubtleHairline),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.68f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Комментарии (${comments.size})",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = video.author,
+                            color = SteelCyan,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Закрыть комментарии",
+                            tint = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (comments.isEmpty()) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = GraphiteElevated,
+                                border = BorderStroke(1.dp, SubtleHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Комментариев пока нет. Напиши первый ниже.",
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(comments, key = { it.id }) { item ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = GraphiteElevated,
+                                border = BorderStroke(1.dp, SubtleHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = item.author,
+                                        color = SteelCyan,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.text,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = {
+                            Text(
+                                text = "Добавить комментарий...",
+                                color = Color.White.copy(alpha = 0.45f),
+                                fontSize = 13.sp
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.weight(1f),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedContainerColor = GraphiteElevated,
+                            unfocusedContainerColor = GraphiteElevated,
+                            focusedBorderColor = SteelCyan,
+                            unfocusedBorderColor = SubtleHairline
+                        )
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (inputText.isNotBlank()) SteelCyan else GraphiteElevated)
+                            .clickable(enabled = inputText.isNotBlank()) {
+                                onSendComment(inputText)
+                                inputText = ""
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Отправить",
+                            tint = if (inputText.isNotBlank()) Color.Black else Color.White.copy(alpha = 0.45f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExperimentDock(
     isProfileOpen: Boolean,
     isQuickMenuOpen: Boolean,
     isMuted: Boolean,
     isCurrentLiked: Boolean,
     currentDisplayLikes: Int,
+    currentCommentsCount: Int,
     onToggleQuickMenu: () -> Unit,
     onSelectFeed: () -> Unit,
     onSelectProfile: () -> Unit,
+    onOpenComments: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleMute: () -> Unit,
     onClearCache: () -> Unit,
@@ -538,7 +825,7 @@ private fun ExperimentDock(
                 shape = RoundedCornerShape(22.dp),
                 color = GraphiteElevated,
                 border = BorderStroke(1.dp, SubtleHairline),
-                modifier = Modifier.width(228.dp)
+                modifier = Modifier.width(236.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(8.dp),
@@ -557,6 +844,12 @@ private fun ExperimentDock(
                         onClick = onSelectProfile
                     )
                     if (!isProfileOpen) {
+                        DockMenuActionRow(
+                            icon = Icons.Filled.ChatBubbleOutline,
+                            title = "Комментарии ($currentCommentsCount)",
+                            active = false,
+                            onClick = onOpenComments
+                        )
                         DockMenuActionRow(
                             icon = if (isCurrentLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             title = if (isCurrentLiked) "Убрать лайк ($currentDisplayLikes)" else "Лайк ($currentDisplayLikes)",
@@ -581,6 +874,7 @@ private fun ExperimentDock(
         }
 
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -613,12 +907,15 @@ private fun ExperimentDock(
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = GraphiteSurface.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, SubtleHairline)
+                border = BorderStroke(1.dp, SubtleHairline),
+                modifier = Modifier.weight(1f)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     DockTabChip(
                         icon = Icons.Filled.SmartDisplay,
@@ -633,18 +930,18 @@ private fun ExperimentDock(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(18.dp))
-                                .clickable { onToggleLike() }
+                                .clickable { onOpenComments() }
                                 .padding(horizontal = 9.dp, vertical = 7.dp)
                         ) {
                             Icon(
-                                imageVector = if (isCurrentLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Лайк",
-                                tint = if (isCurrentLiked) SteelCyan else Color.White.copy(alpha = 0.78f),
+                                imageVector = Icons.Filled.ChatBubbleOutline,
+                                contentDescription = "Комментарии",
+                                tint = Color.White.copy(alpha = 0.82f),
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = currentDisplayLikes.toString(),
-                                color = if (isCurrentLiked) SteelCyan else Color.White.copy(alpha = 0.85f),
+                                text = currentCommentsCount.toString(),
+                                color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -666,14 +963,23 @@ private fun ExperimentDock(
                             )
                         }
                     }
-
-                    DockTabChip(
-                        icon = Icons.Filled.Person,
-                        label = "Профиль",
-                        selected = isProfileOpen,
-                        onClick = onSelectProfile
-                    )
                 }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(if (isProfileOpen) GraphiteElevated else GraphiteSurface.copy(alpha = 0.94f))
+                    .clickable { onSelectProfile() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Person,
+                    contentDescription = "Личный профиль",
+                    tint = if (isProfileOpen) SteelCyan else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(21.dp)
+                )
             }
         }
     }
@@ -696,7 +1002,7 @@ private fun DockTabChip(
             .clip(RoundedCornerShape(18.dp))
             .background(bgColor)
             .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Icon(
             imageVector = icon,
@@ -704,15 +1010,13 @@ private fun DockTabChip(
             tint = tintColor,
             modifier = Modifier.size(18.dp)
         )
-        if (selected) {
-            Text(
-                text = label,
-                color = tintColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = label,
+            color = tintColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 
@@ -1144,7 +1448,12 @@ fun VideoPageItem(
     pageIndex: Int,
     totalCount: Int,
     isActive: Boolean,
-    isMuted: Boolean
+    isMuted: Boolean,
+    isLiked: Boolean,
+    displayLikes: Int,
+    commentsCount: Int,
+    onToggleLike: () -> Unit,
+    onOpenComments: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1504,30 +1813,93 @@ fun VideoPageItem(
                 .background(bottomGradientBrush)
                 .navigationBarsPadding()
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 78.dp)
+                    .padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 78.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = video.author,
-                    color = adaptiveContentColor,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = true
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = video.description,
-                    color = adaptiveSecondaryColor,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = true
-                )
+                Column(
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Text(
+                        text = video.author,
+                        color = adaptiveContentColor,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = true
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = video.description,
+                        color = adaptiveSecondaryColor,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = true
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(GraphiteSurface.copy(alpha = 0.9f))
+                                .clickable { onToggleLike() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Лайк",
+                                tint = if (isLiked) SteelCyan else Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = displayLikes.toString(),
+                            color = adaptiveContentColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(GraphiteSurface.copy(alpha = 0.9f))
+                                .clickable { onOpenComments() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ChatBubbleOutline,
+                                contentDescription = "Комментарии",
+                                tint = Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = commentsCount.toString(),
+                            color = adaptiveContentColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             Box(
