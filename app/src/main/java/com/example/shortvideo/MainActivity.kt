@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
@@ -43,8 +45,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -80,8 +84,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 
-private val WarmAccent = Color(0xFFE5A93C)
-private val SoftCoralLike = Color(0xFFFF5A5F)
+private val ObsidianBg = Color(0xFF0B0B0D)
+private val GraphiteSurface = Color(0xFF151519)
+private val GraphiteElevated = Color(0xFF1F1F25)
+private val SubtleHairline = Color(0xFF282830)
+private val SteelCyan = Color(0xFF22D3EE)
+private val SteelCyanDeep = Color(0xFF0284C7)
+private val AlertCoral = Color(0xFFEF4444)
 
 data class PlayerErrorDetails(
     val codeName: String,
@@ -287,17 +296,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    background = Color.Black,
-                    surface = Color.Black,
+                    background = ObsidianBg,
+                    surface = GraphiteSurface,
                     onBackground = Color.White,
                     onSurface = Color.White,
-                    primary = WarmAccent,
+                    primary = SteelCyan,
                     onPrimary = Color.Black
                 )
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color.Black
+                    color = ObsidianBg
                 ) {
                     MainAppContainer(videos = SampleVideos.list)
                 }
@@ -314,6 +323,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
     val pagerState = rememberPagerState(pageCount = { videos.size })
 
     var isProfileOpen by remember { mutableStateOf(false) }
+    var isQuickMenuOpen by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var likedVideoIds by remember { mutableStateOf(ProfileStorage.loadLikedIds(context)) }
     var profile by remember { mutableStateOf(ProfileStorage.load(context)) }
@@ -370,14 +380,17 @@ fun MainAppContainer(videos: List<VideoItem>) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
         if (isProfileOpen) {
             ProfileScreen(
                 profile = profile,
                 likedVideos = likedVideos,
                 totalVideosCount = videos.size,
                 missingPermissionsCount = missingPermissionsCount,
-                onBackToFeed = { isProfileOpen = false },
+                onBackToFeed = {
+                    isQuickMenuOpen = false
+                    isProfileOpen = false
+                },
                 onSaveProfile = { updated ->
                     ProfileStorage.save(context, updated)
                     profile = ProfileStorage.load(context)
@@ -386,6 +399,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
                 onOpenLikedVideo = { videoId ->
                     val targetIndex = videos.indexOfFirst { it.id == videoId }
                     if (targetIndex >= 0) {
+                        isQuickMenuOpen = false
                         isProfileOpen = false
                         coroutineScope.launch {
                             pagerState.scrollToPage(targetIndex)
@@ -429,20 +443,50 @@ fun MainAppContainer(videos: List<VideoItem>) {
             }
         }
 
-        FloatingBottomCapsule(
+        if (isQuickMenuOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        isQuickMenuOpen = false
+                    }
+            )
+        }
+
+        ExperimentDock(
             isProfileOpen = isProfileOpen,
+            isQuickMenuOpen = isQuickMenuOpen,
             isMuted = isMuted,
             isCurrentLiked = isCurrentLiked,
             currentDisplayLikes = currentDisplayLikes,
-            onSelectFeed = { isProfileOpen = false },
-            onSelectProfile = { isProfileOpen = true },
-            onToggleLike = toggleCurrentLike,
-            onToggleMute = { isMuted = !isMuted },
+            onToggleQuickMenu = { isQuickMenuOpen = !isQuickMenuOpen },
+            onSelectFeed = {
+                isQuickMenuOpen = false
+                isProfileOpen = false
+            },
+            onSelectProfile = {
+                isQuickMenuOpen = false
+                isProfileOpen = true
+            },
+            onToggleLike = {
+                toggleCurrentLike()
+            },
+            onToggleMute = {
+                isMuted = !isMuted
+            },
+            onClearCache = {
+                LocalVideoCache.clearCacheNow(context)
+                isQuickMenuOpen = false
+                statusText = "Кэш видео очищен"
+            },
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .align(Alignment.BottomStart)
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
         )
 
         if (statusText != null) {
@@ -451,10 +495,10 @@ fun MainAppContainer(videos: List<VideoItem>) {
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 12.dp, start = 24.dp, end = 24.dp),
-                color = Color(0xFF181818).copy(alpha = 0.94f),
+                color = GraphiteElevated,
                 contentColor = Color.White,
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, WarmAccent.copy(alpha = 0.45f))
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, SteelCyan.copy(alpha = 0.45f))
             ) {
                 Text(
                     text = statusText.orEmpty(),
@@ -470,128 +514,239 @@ fun MainAppContainer(videos: List<VideoItem>) {
 }
 
 @Composable
-private fun FloatingBottomCapsule(
+private fun ExperimentDock(
     isProfileOpen: Boolean,
+    isQuickMenuOpen: Boolean,
     isMuted: Boolean,
     isCurrentLiked: Boolean,
     currentDisplayLikes: Int,
+    onToggleQuickMenu: () -> Unit,
     onSelectFeed: () -> Unit,
     onSelectProfile: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleMute: () -> Unit,
+    onClearCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = Color(0xFF141414).copy(alpha = 0.92f)
-    val borderColor = Color.White.copy(alpha = 0.14f)
-    val contentColor = Color.White
-
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.Start
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        if (!isProfileOpen) WarmAccent.copy(alpha = 0.16f) else Color.Transparent
-                    )
-                    .clickable { onSelectFeed() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+        if (isQuickMenuOpen) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = GraphiteElevated,
+                border = BorderStroke(1.dp, SubtleHairline),
+                modifier = Modifier.width(228.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.SmartDisplay,
-                    contentDescription = "Лента",
-                    tint = if (!isProfileOpen) WarmAccent else contentColor.copy(alpha = 0.78f),
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "Лента",
-                    color = if (!isProfileOpen) WarmAccent else contentColor.copy(alpha = 0.78f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-            }
-
-            if (!isProfileOpen) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { onToggleLike() }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isCurrentLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Лайк",
-                        tint = if (isCurrentLiked) SoftCoralLike else contentColor,
-                        modifier = Modifier.size(20.dp)
+                    DockMenuActionRow(
+                        icon = Icons.Filled.SmartDisplay,
+                        title = "Лента",
+                        active = !isProfileOpen,
+                        onClick = onSelectFeed
                     )
-                    Text(
-                        text = currentDisplayLikes.toString(),
-                        color = contentColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                    DockMenuActionRow(
+                        icon = Icons.Filled.Person,
+                        title = "Профиль",
+                        active = isProfileOpen,
+                        onClick = onSelectProfile
                     )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable { onToggleMute() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                        contentDescription = "Звук",
-                        tint = contentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        if (isProfileOpen) WarmAccent.copy(alpha = 0.16f) else Color.Transparent
-                    )
-                    .clickable { onSelectProfile() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Person,
-                    contentDescription = "Личный профиль",
-                    tint = if (isProfileOpen) WarmAccent else contentColor.copy(alpha = 0.78f),
-                    modifier = Modifier.size(20.dp)
-                )
-                if (isProfileOpen) {
-                    Text(
-                        text = "Профиль",
-                        color = WarmAccent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                    if (!isProfileOpen) {
+                        DockMenuActionRow(
+                            icon = if (isCurrentLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            title = if (isCurrentLiked) "Убрать лайк ($currentDisplayLikes)" else "Лайк ($currentDisplayLikes)",
+                            active = isCurrentLiked,
+                            onClick = onToggleLike
+                        )
+                        DockMenuActionRow(
+                            icon = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                            title = if (isMuted) "Включить звук" else "Выключить звук",
+                            active = false,
+                            onClick = onToggleMute
+                        )
+                    }
+                    DockMenuActionRow(
+                        icon = Icons.Filled.DeleteSweep,
+                        title = "Очистить кэш",
+                        active = false,
+                        onClick = onClearCache
                     )
                 }
             }
         }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = CircleShape,
+                        ambientColor = SteelCyan,
+                        spotColor = SteelCyanDeep
+                    )
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(SteelCyan, SteelCyanDeep)
+                        )
+                    )
+                    .clickable { onToggleQuickMenu() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isQuickMenuOpen) Icons.Filled.Close else Icons.Filled.Add,
+                    contentDescription = "Меню действий",
+                    tint = Color.Black,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = GraphiteSurface.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, SubtleHairline)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    DockTabChip(
+                        icon = Icons.Filled.SmartDisplay,
+                        label = "Лента",
+                        selected = !isProfileOpen,
+                        onClick = onSelectFeed
+                    )
+
+                    if (!isProfileOpen) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onToggleLike() }
+                                .padding(horizontal = 9.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isCurrentLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Лайк",
+                                tint = if (isCurrentLiked) SteelCyan else Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = currentDisplayLikes.toString(),
+                                color = if (isCurrentLiked) SteelCyan else Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable { onToggleMute() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                contentDescription = "Звук",
+                                tint = if (isMuted) SteelCyan else Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    DockTabChip(
+                        icon = Icons.Filled.Person,
+                        label = "Профиль",
+                        selected = isProfileOpen,
+                        onClick = onSelectProfile
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockTabChip(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val bgColor = if (selected) GraphiteElevated else Color.Transparent
+    val tintColor = if (selected) SteelCyan else Color.White.copy(alpha = 0.68f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(bgColor)
+            .clickable { onClick() }
+            .padding(horizontal = 11.dp, vertical = 7.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tintColor,
+            modifier = Modifier.size(18.dp)
+        )
+        if (selected) {
+            Text(
+                text = label,
+                color = tintColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockMenuActionRow(
+    icon: ImageVector,
+    title: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (active) GraphiteSurface else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) SteelCyan else Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = title,
+            color = if (active) SteelCyan else Color.White,
+            fontSize = 13.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -614,18 +769,18 @@ fun ProfileScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(ObsidianBg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = Color(0xFF141414),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                shape = RoundedCornerShape(22.dp),
+                color = GraphiteSurface,
+                border = BorderStroke(1.dp, SubtleHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -648,14 +803,14 @@ fun ProfileScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(WarmAccent.copy(alpha = 0.16f))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GraphiteElevated)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "Профиль",
-                                color = WarmAccent,
-                                fontSize = 14.sp,
+                                color = SteelCyan,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -663,13 +818,13 @@ fun ProfileScreen(
 
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable { onBackToFeed() }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = "Лента",
-                            color = Color.White.copy(alpha = 0.85f),
+                            text = "В ленту",
+                            color = Color.White.copy(alpha = 0.8f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -681,8 +836,8 @@ fun ProfileScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF141414),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                color = GraphiteSurface,
+                border = BorderStroke(1.dp, SubtleHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -692,16 +847,16 @@ fun ProfileScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(62.dp)
+                            .size(58.dp)
                             .clip(CircleShape)
-                            .background(WarmAccent.copy(alpha = 0.16f)),
+                            .background(GraphiteElevated),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Person,
                             contentDescription = null,
-                            tint = WarmAccent,
-                            modifier = Modifier.size(32.dp)
+                            tint = SteelCyan,
+                            modifier = Modifier.size(30.dp)
                         )
                     }
 
@@ -709,7 +864,7 @@ fun ProfileScreen(
                         Text(
                             text = profile.nickname,
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -717,7 +872,7 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = profile.bio.ifBlank { "Без описания" },
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.7f),
                             fontSize = 13.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -761,9 +916,11 @@ fun ProfileScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = WarmAccent,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                    focusedLabelColor = WarmAccent,
+                    focusedContainerColor = GraphiteSurface,
+                    unfocusedContainerColor = GraphiteSurface,
+                    focusedBorderColor = SteelCyan,
+                    unfocusedBorderColor = SubtleHairline,
+                    focusedLabelColor = SteelCyan,
                     unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
                 )
             )
@@ -780,9 +937,11 @@ fun ProfileScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = WarmAccent,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                    focusedLabelColor = WarmAccent,
+                    focusedContainerColor = GraphiteSurface,
+                    unfocusedContainerColor = GraphiteSurface,
+                    focusedBorderColor = SteelCyan,
+                    unfocusedBorderColor = SubtleHairline,
+                    focusedLabelColor = SteelCyan,
                     unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
                 )
             )
@@ -796,9 +955,9 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = WarmAccent,
+                    containerColor = SteelCyan,
                     contentColor = Color.Black
                 )
             ) {
@@ -813,20 +972,23 @@ fun ProfileScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
                     onClick = onRequestPermissions,
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = GraphiteSurface
+                    ),
+                    border = BorderStroke(1.dp, SubtleHairline)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Security,
                         contentDescription = null,
-                        tint = WarmAccent,
+                        tint = SteelCyan,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -844,13 +1006,16 @@ fun ProfileScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = GraphiteSurface
+                    ),
+                    border = BorderStroke(1.dp, SubtleHairline)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.DeleteSweep,
                         contentDescription = null,
-                        tint = WarmAccent,
+                        tint = SteelCyan,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -869,7 +1034,7 @@ fun ProfileScreen(
             Text(
                 text = "Понравившиеся видео",
                 color = Color.White,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -879,12 +1044,12 @@ fun ProfileScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF141414),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    color = GraphiteSurface,
+                    border = BorderStroke(1.dp, SubtleHairline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Пока нет понравившихся роликов. Нажми сердечко в нижней панели ленты, чтобы добавить сюда видео.",
+                        text = "Пока нет понравившихся роликов. Отметь видео лайком в ленте, чтобы открыть его здесь.",
                         color = Color.White.copy(alpha = 0.68f),
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
@@ -896,8 +1061,8 @@ fun ProfileScreen(
             items(likedVideos, key = { it.id }) { item ->
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF141414),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    color = GraphiteSurface,
+                    border = BorderStroke(1.dp, SubtleHairline),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenLikedVideo(item.id) }
@@ -910,7 +1075,7 @@ fun ProfileScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.author,
-                                color = WarmAccent,
+                                color = SteelCyan,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -919,7 +1084,7 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = item.description,
-                                color = Color.White.copy(alpha = 0.75f),
+                                color = Color.White.copy(alpha = 0.74f),
                                 fontSize = 12.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -930,7 +1095,7 @@ fun ProfileScreen(
                             Icon(
                                 imageVector = Icons.Filled.Favorite,
                                 contentDescription = "Убрать лайк",
-                                tint = SoftCoralLike
+                                tint = SteelCyan
                             )
                         }
                     }
@@ -948,8 +1113,8 @@ private fun StatPillCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF141414),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        color = GraphiteSurface,
+        border = BorderStroke(1.dp, SubtleHairline),
         modifier = modifier
     ) {
         Column(
@@ -1009,17 +1174,17 @@ fun VideoPageItem(
         }
     }
 
-    val adaptiveContentColor = if (isLightBackground) Color(0xFF141414) else Color.White
-    val adaptiveSecondaryColor = if (isLightBackground) Color(0xFF2A2A2A) else Color.White.copy(alpha = 0.88f)
-    val pillContainerColor = if (isLightBackground) {
-        Color.White.copy(alpha = 0.86f)
+    val adaptiveContentColor = if (isLightBackground) Color(0xFF121216) else Color.White
+    val adaptiveSecondaryColor = if (isLightBackground) Color(0xFF24242C) else Color.White.copy(alpha = 0.88f)
+    val badgeContainerColor = if (isLightBackground) {
+        Color.White.copy(alpha = 0.88f)
     } else {
-        Color(0xFF141414).copy(alpha = 0.86f)
+        GraphiteSurface.copy(alpha = 0.9f)
     }
-    val pillBorderColor = if (isLightBackground) {
-        Color.Black.copy(alpha = 0.14f)
+    val badgeBorderColor = if (isLightBackground) {
+        Color.Black.copy(alpha = 0.12f)
     } else {
-        Color.White.copy(alpha = 0.14f)
+        SubtleHairline
     }
     val bottomGradientBrush = remember(isLightBackground) {
         if (isLightBackground) {
@@ -1027,15 +1192,15 @@ fun VideoPageItem(
                 colors = listOf(
                     Color.Transparent,
                     Color.White.copy(alpha = 0.45f),
-                    Color.White.copy(alpha = 0.84f)
+                    Color.White.copy(alpha = 0.86f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.Black.copy(alpha = 0.35f),
-                    Color.Black.copy(alpha = 0.78f)
+                    ObsidianBg.copy(alpha = 0.45f),
+                    ObsidianBg.copy(alpha = 0.86f)
                 )
             )
         }
@@ -1188,7 +1353,7 @@ fun VideoPageItem(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(ObsidianBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -1222,9 +1387,9 @@ fun VideoPageItem(
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(top = 12.dp, end = 16.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = pillContainerColor,
-            border = BorderStroke(1.dp, pillBorderColor)
+            shape = RoundedCornerShape(14.dp),
+            color = badgeContainerColor,
+            border = BorderStroke(1.dp, badgeBorderColor)
         ) {
             Text(
                 text = "${pageIndex + 1} / $totalCount",
@@ -1238,7 +1403,7 @@ fun VideoPageItem(
         if (isBuffering && errorDetails == null) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
-                color = WarmAccent,
+                color = SteelCyan,
                 strokeWidth = 2.dp
             )
         }
@@ -1249,10 +1414,10 @@ fun VideoPageItem(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(horizontal = 20.dp),
-                color = Color(0xFF181818),
+                color = GraphiteElevated,
                 contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, SoftCoralLike.copy(alpha = 0.45f))
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.5f))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1261,7 +1426,7 @@ fun VideoPageItem(
                 ) {
                     Text(
                         text = "Ошибка плеера (${details.code})",
-                        color = SoftCoralLike,
+                        color = AlertCoral,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
@@ -1304,7 +1469,7 @@ fun VideoPageItem(
                     Button(
                         onClick = { retryCounter++ },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = WarmAccent,
+                            containerColor = SteelCyan,
                             contentColor = Color.Black
                         )
                     ) {
@@ -1320,13 +1485,13 @@ fun VideoPageItem(
                     .size(72.dp)
                     .align(Alignment.Center)
                     .clip(CircleShape)
-                    .background(pillContainerColor),
+                    .background(GraphiteSurface.copy(alpha = 0.9f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = "Пауза",
-                    tint = WarmAccent,
+                    tint = SteelCyan,
                     modifier = Modifier.size(40.dp)
                 )
             }
@@ -1342,7 +1507,7 @@ fun VideoPageItem(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 74.dp)
+                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 78.dp)
             ) {
                 Text(
                     text = video.author,
@@ -1375,7 +1540,7 @@ fun VideoPageItem(
                     modifier = Modifier
                         .fillMaxWidth(progressFraction)
                         .fillMaxHeight()
-                        .background(WarmAccent)
+                        .background(SteelCyan)
                 )
             }
         }
