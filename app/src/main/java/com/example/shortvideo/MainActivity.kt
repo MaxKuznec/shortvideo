@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -77,6 +79,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
+
+private val WarmAccent = Color(0xFFE5A93C)
+private val SoftCoralLike = Color(0xFFFF5A5F)
 
 data class PlayerErrorDetails(
     val codeName: String,
@@ -285,7 +290,9 @@ class MainActivity : ComponentActivity() {
                     background = Color.Black,
                     surface = Color.Black,
                     onBackground = Color.White,
-                    onSurface = Color.White
+                    onSurface = Color.White,
+                    primary = WarmAccent,
+                    onPrimary = Color.Black
                 )
             ) {
                 Surface(
@@ -398,6 +405,8 @@ fun MainAppContainer(videos: List<VideoItem>) {
 
                 VideoPageItem(
                     video = video,
+                    pageIndex = pageIndex,
+                    totalCount = videos.size,
                     isActive = isCurrentPage,
                     isMuted = isMuted,
                     isLiked = isLiked,
@@ -422,9 +431,10 @@ fun MainAppContainer(videos: List<VideoItem>) {
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 12.dp, start = 24.dp, end = 24.dp),
-                color = Color(0xFF1A1A1A).copy(alpha = 0.92f),
+                color = Color(0xFF181818).copy(alpha = 0.94f),
                 contentColor = Color.White,
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, WarmAccent.copy(alpha = 0.45f))
             ) {
                 Text(
                     text = statusText.orEmpty(),
@@ -462,133 +472,135 @@ fun ProfileScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = Color(0xFF141414),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(onClick = onBackToFeed) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Назад в ленту",
-                            tint = Color.White
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconButton(onClick = onBackToFeed) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Назад в ленту",
+                                tint = Color.White
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(WarmAccent.copy(alpha = 0.16f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Профиль",
+                                color = WarmAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onBackToFeed() }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Лента",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                    Text(
-                        text = "Личный профиль",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                TextButton(onClick = onBackToFeed) {
-                    Text(
-                        text = "В ленту",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 14.sp
-                    )
                 }
             }
         }
 
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFF141414),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1E1E1E)),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Person,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
+                    Box(
+                        modifier = Modifier
+                            .size(62.dp)
+                            .clip(CircleShape)
+                            .background(WarmAccent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = WarmAccent,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = profile.nickname,
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = profile.bio.ifBlank { "Без описания" },
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 13.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = profile.nickname,
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = profile.bio.ifBlank { "Без описания" },
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
 
         item {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF141414))
-                    .padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = likedVideos.size.toString(),
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Лайки",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 12.sp
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = totalVideosCount.toString(),
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Видео",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 12.sp
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (missingPermissionsCount == 0) "ОК" else missingPermissionsCount.toString(),
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (missingPermissionsCount == 0) "Доступы" else "Нет прав",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 12.sp
-                    )
-                }
+                StatPillCard(
+                    value = likedVideos.size.toString(),
+                    label = "Лайки",
+                    modifier = Modifier.weight(1f)
+                )
+                StatPillCard(
+                    value = totalVideosCount.toString(),
+                    label = "Видео",
+                    modifier = Modifier.weight(1f)
+                )
+                StatPillCard(
+                    value = if (missingPermissionsCount == 0) "ОК" else missingPermissionsCount.toString(),
+                    label = if (missingPermissionsCount == 0) "Доступы" else "Нет прав",
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -598,13 +610,14 @@ fun ProfileScreen(
                 onValueChange = { nicknameInput = it },
                 label = { Text("Имя профиля") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.White,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
-                    focusedLabelColor = Color.White,
+                    focusedBorderColor = WarmAccent,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                    focusedLabelColor = WarmAccent,
                     unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
                 )
             )
@@ -616,13 +629,14 @@ fun ProfileScreen(
                 onValueChange = { bioInput = it },
                 label = { Text("Статус") },
                 maxLines = 2,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.White,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
-                    focusedLabelColor = Color.White,
+                    focusedBorderColor = WarmAccent,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                    focusedLabelColor = WarmAccent,
                     unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
                 )
             )
@@ -633,16 +647,19 @@ fun ProfileScreen(
                 onClick = {
                     onSaveProfile(ProfileData(nickname = nicknameInput, bio = bioInput))
                 },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
+                    containerColor = WarmAccent,
                     contentColor = Color.Black
                 )
             ) {
                 Text(
                     text = "Сохранить профиль",
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
                 )
             }
         }
@@ -654,13 +671,16 @@ fun ProfileScreen(
             ) {
                 OutlinedButton(
                     onClick = onRequestPermissions,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Security,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = WarmAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -675,13 +695,16 @@ fun ProfileScreen(
 
                 OutlinedButton(
                     onClick = onClearCache,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
                 ) {
                     Icon(
                         imageVector = Icons.Filled.DeleteSweep,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = WarmAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -708,61 +731,97 @@ fun ProfileScreen(
 
         if (likedVideos.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF141414))
-                        .padding(16.dp)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF141414),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Пока нет понравившихся роликов. Нажми сердечко в ленте, чтобы сохранить видео сюда.",
-                        color = Color.White.copy(alpha = 0.65f),
+                        text = "Пока нет понравившихся роликов. Нажми сердечко в нижней панели ленты, чтобы добавить сюда видео.",
+                        color = Color.White.copy(alpha = 0.68f),
                         fontSize = 13.sp,
-                        lineHeight = 18.sp
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(16.dp)
                     )
                 }
             }
         } else {
             items(likedVideos, key = { it.id }) { item ->
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF141414),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF141414))
                         .clickable { onOpenLikedVideo(item.id) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.author,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = item.description,
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 12.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.author,
+                                color = WarmAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = item.description,
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                    IconButton(onClick = { onRemoveLikedVideo(item.id) }) {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = "Убрать лайк",
-                            tint = Color(0xFFFF3B30)
-                        )
+                        IconButton(onClick = { onRemoveLikedVideo(item.id) }) {
+                            Icon(
+                                imageVector = Icons.Filled.Favorite,
+                                contentDescription = "Убрать лайк",
+                                tint = SoftCoralLike
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StatPillCard(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF141414),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.sp
+            )
         }
     }
 }
@@ -771,6 +830,8 @@ fun ProfileScreen(
 @Composable
 fun VideoPageItem(
     video: VideoItem,
+    pageIndex: Int,
+    totalCount: Int,
     isActive: Boolean,
     isMuted: Boolean,
     isLiked: Boolean,
@@ -810,26 +871,31 @@ fun VideoPageItem(
 
     val adaptiveContentColor = if (isLightBackground) Color(0xFF141414) else Color.White
     val adaptiveSecondaryColor = if (isLightBackground) Color(0xFF2A2A2A) else Color.White.copy(alpha = 0.88f)
-    val adaptiveButtonBg = if (isLightBackground) {
-        Color.White.copy(alpha = 0.72f)
+    val pillContainerColor = if (isLightBackground) {
+        Color.White.copy(alpha = 0.86f)
     } else {
-        Color.Black.copy(alpha = 0.35f)
+        Color(0xFF141414).copy(alpha = 0.86f)
+    }
+    val pillBorderColor = if (isLightBackground) {
+        Color.Black.copy(alpha = 0.14f)
+    } else {
+        Color.White.copy(alpha = 0.14f)
     }
     val bottomGradientBrush = remember(isLightBackground) {
         if (isLightBackground) {
             Brush.verticalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.White.copy(alpha = 0.55f),
-                    Color.White.copy(alpha = 0.88f)
+                    Color.White.copy(alpha = 0.45f),
+                    Color.White.copy(alpha = 0.84f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.Black.copy(alpha = 0.45f),
-                    Color.Black.copy(alpha = 0.82f)
+                    Color.Black.copy(alpha = 0.35f),
+                    Color.Black.copy(alpha = 0.78f)
                 )
             )
         }
@@ -1011,10 +1077,28 @@ fun VideoPageItem(
             modifier = Modifier.fillMaxSize()
         )
 
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 12.dp, end = 16.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = pillContainerColor,
+            border = BorderStroke(1.dp, pillBorderColor)
+        ) {
+            Text(
+                text = "${pageIndex + 1} / $totalCount",
+                color = adaptiveContentColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+
         if (isBuffering && errorDetails == null) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
-                color = adaptiveContentColor,
+                color = WarmAccent,
                 strokeWidth = 2.dp
             )
         }
@@ -1027,7 +1111,8 @@ fun VideoPageItem(
                     .padding(horizontal = 20.dp),
                 color = Color(0xFF181818),
                 contentColor = Color.White,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, SoftCoralLike.copy(alpha = 0.45f))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1036,7 +1121,7 @@ fun VideoPageItem(
                 ) {
                     Text(
                         text = "Ошибка плеера (${details.code})",
-                        color = Color(0xFFFF6B6B),
+                        color = SoftCoralLike,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
@@ -1079,7 +1164,7 @@ fun VideoPageItem(
                     Button(
                         onClick = { retryCounter++ },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
+                            containerColor = WarmAccent,
                             contentColor = Color.Black
                         )
                     ) {
@@ -1095,13 +1180,13 @@ fun VideoPageItem(
                     .size(72.dp)
                     .align(Alignment.Center)
                     .clip(CircleShape)
-                    .background(adaptiveButtonBg),
+                    .background(pillContainerColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = "Пауза",
-                    tint = adaptiveContentColor,
+                    tint = WarmAccent,
                     modifier = Modifier.size(40.dp)
                 )
             }
@@ -1114,15 +1199,16 @@ fun VideoPageItem(
                 .background(bottomGradientBrush)
                 .navigationBarsPadding()
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
                 ) {
                     Text(
                         text = video.author,
@@ -1133,78 +1219,106 @@ fun VideoPageItem(
                         overflow = TextOverflow.Ellipsis,
                         softWrap = true
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = video.description,
                         color = adaptiveSecondaryColor,
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                         softWrap = true
                     )
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = pillContainerColor,
+                    border = BorderStroke(1.dp, pillBorderColor),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(adaptiveButtonBg)
-                                .clickable { onToggleLike() },
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(WarmAccent.copy(alpha = 0.16f))
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SmartDisplay,
+                                contentDescription = "Лента",
+                                tint = WarmAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Лента",
+                                color = WarmAccent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable { onToggleLike() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                                 contentDescription = "Лайк",
-                                tint = if (isLiked) Color(0xFFFF3B30) else adaptiveContentColor,
-                                modifier = Modifier.size(24.dp)
+                                tint = if (isLiked) SoftCoralLike else adaptiveContentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = displayLikes.toString(),
+                                color = adaptiveContentColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = displayLikes.toString(),
-                            color = adaptiveContentColor,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
 
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(adaptiveButtonBg)
-                            .clickable { onToggleMute() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                            contentDescription = "Звук",
-                            tint = adaptiveContentColor,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable { onToggleMute() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                contentDescription = "Звук",
+                                tint = adaptiveContentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(adaptiveButtonBg)
-                            .clickable { onOpenProfile() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Person,
-                            contentDescription = "Личный профиль",
-                            tint = adaptiveContentColor,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .clickable { onOpenProfile() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Person,
+                                contentDescription = "Личный профиль",
+                                tint = adaptiveContentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1213,13 +1327,13 @@ fun VideoPageItem(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp)
-                    .background(adaptiveContentColor.copy(alpha = 0.2f))
+                    .background(adaptiveContentColor.copy(alpha = 0.18f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progressFraction)
                         .fillMaxHeight()
-                        .background(adaptiveContentColor)
+                        .background(WarmAccent)
                 )
             }
         }
