@@ -75,7 +75,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 
-private data class PlayerErrorDetails(
+data class PlayerErrorDetails(
     val codeName: String,
     val code: Int,
     val message: String,
@@ -83,12 +83,12 @@ private data class PlayerErrorDetails(
     val sourceInfo: String
 )
 
-private data class ProfileData(
+data class ProfileData(
     val nickname: String,
     val bio: String
 )
 
-private object ProfileStorage {
+object ProfileStorage {
     private const val PREFS_NAME = "shortvideo_profile_prefs"
     private const val KEY_NICKNAME = "nickname"
     private const val KEY_BIO = "bio"
