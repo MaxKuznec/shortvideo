@@ -22,6 +22,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
@@ -32,6 +34,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +66,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
@@ -265,6 +270,13 @@ fun VideoFeedScreen(videos: List<VideoItem>) {
         }
     }
 
+    LaunchedEffect(permissionStatusText) {
+        if (permissionStatusText != null) {
+            delay(2500L)
+            permissionStatusText = null
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         VerticalPager(
             state = pagerState,
@@ -286,30 +298,19 @@ fun VideoFeedScreen(videos: List<VideoItem>) {
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 12.dp, start = 16.dp, end = 16.dp),
-                color = Color(0xFF1F1F1F),
+                    .padding(top = 12.dp, start = 24.dp, end = 24.dp),
+                color = Color(0xFF1A1A1A).copy(alpha = 0.92f),
                 contentColor = Color.White,
-                shape = MaterialTheme.shapes.small
+                shape = RoundedCornerShape(20.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = permissionStatusText.orEmpty(),
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = "ОК",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { permissionStatusText = null }
-                    )
-                }
+                Text(
+                    text = permissionStatusText.orEmpty(),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
         }
     }
@@ -339,6 +340,7 @@ fun VideoPageItem(
     var likeCount by remember(video.id) { mutableIntStateOf(video.initialLikes) }
     var isLightBackground by remember(video.id) { mutableStateOf(false) }
     var videoAspectRatio by remember(video.id) { mutableFloatStateOf(screenRatio) }
+    var progressFraction by remember(video.id) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(video.videoUrl) {
         isLightBackground = isVideoFrameLight(context, video.videoUrl)
@@ -352,17 +354,37 @@ fun VideoPageItem(
         }
     }
 
-    val adaptiveContentColor = if (isLightBackground) Color(0xFF121212) else Color.White
-    val adaptiveSecondaryColor = if (isLightBackground) Color(0xFF2B2B2B) else Color.White.copy(alpha = 0.9f)
-    val adaptiveScrimColor = if (isLightBackground) {
-        Color.White.copy(alpha = 0.78f)
+    val adaptiveContentColor = if (isLightBackground) Color(0xFF141414) else Color.White
+    val adaptiveSecondaryColor = if (isLightBackground) Color(0xFF2A2A2A) else Color.White.copy(alpha = 0.88f)
+    val adaptiveButtonBg = if (isLightBackground) {
+        Color.White.copy(alpha = 0.72f)
     } else {
-        Color.Black.copy(alpha = 0.52f)
+        Color.Black.copy(alpha = 0.35f)
+    }
+    val bottomGradientBrush = remember(isLightBackground) {
+        if (isLightBackground) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.55f),
+                    Color.White.copy(alpha = 0.88f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.45f),
+                    Color.Black.copy(alpha = 0.82f)
+                )
+            )
+        }
     }
 
     val exoPlayer = remember(video.id, retryCounter) {
         errorDetails = null
         isBuffering = true
+        progressFraction = 0f
 
         val trackSelector = DefaultTrackSelector(context).apply {
             parameters = parameters.buildUpon()
@@ -388,6 +410,20 @@ fun VideoPageItem(
                 repeatMode = Player.REPEAT_MODE_ONE
                 prepare()
             }
+    }
+
+    LaunchedEffect(isActive, exoPlayer, errorDetails) {
+        while (isActive && errorDetails == null) {
+            try {
+                val duration = exoPlayer.duration
+                val position = exoPlayer.currentPosition
+                if (duration > 0L) {
+                    progressFraction = (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                }
+            } catch (_: Throwable) {
+            }
+            delay(150L)
+        }
     }
 
     DisposableEffect(exoPlayer, video) {
@@ -454,6 +490,7 @@ fun VideoPageItem(
                 if (!isActive) {
                     isPausedByUser = false
                     exoPlayer.seekTo(0)
+                    progressFraction = 0f
                 }
             }
         } catch (_: Throwable) {
@@ -536,7 +573,7 @@ fun VideoPageItem(
                     .padding(horizontal = 20.dp),
                 color = Color(0xFF181818),
                 contentColor = Color.White,
-                shape = MaterialTheme.shapes.small
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -599,89 +636,124 @@ fun VideoPageItem(
         }
 
         if (isPausedByUser && !isBuffering && errorDetails == null) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = "Пауза",
-                tint = adaptiveContentColor.copy(alpha = 0.8f),
+            Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(72.dp)
                     .align(Alignment.Center)
-            )
+                    .clip(CircleShape)
+                    .background(adaptiveButtonBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "Пауза",
+                    tint = adaptiveContentColor,
+                    modifier = Modifier.size(40.dp)
+                )
+            }
         }
 
-        Row(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(adaptiveScrimColor)
+                .background(bottomGradientBrush)
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f, fill = false)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = video.author,
-                    color = adaptiveContentColor,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = true
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = video.description,
-                    color = adaptiveSecondaryColor,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = true
-                )
-            }
+                Column(
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Text(
+                        text = video.author,
+                        color = adaptiveContentColor,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = true
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = video.description,
+                        color = adaptiveSecondaryColor,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = true
+                    )
+                }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(
-                        onClick = {
-                            isLiked = !isLiked
-                            likeCount += if (isLiked) 1 else -1
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Лайк",
-                            tint = if (isLiked) Color(0xFFD32F2F) else adaptiveContentColor,
-                            modifier = Modifier.size(26.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(adaptiveButtonBg)
+                                .clickable {
+                                    isLiked = !isLiked
+                                    likeCount += if (isLiked) 1 else -1
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Лайк",
+                                tint = if (isLiked) Color(0xFFFF3B30) else adaptiveContentColor,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = likeCount.toString(),
+                            color = adaptiveContentColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
-                    Text(
-                        text = likeCount.toString(),
-                        color = adaptiveContentColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
-                }
 
-                IconButton(
-                    onClick = onToggleMute,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                        contentDescription = "Звук",
-                        tint = adaptiveContentColor,
-                        modifier = Modifier.size(26.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(adaptiveButtonBg)
+                            .clickable { onToggleMute() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                            contentDescription = "Звук",
+                            tint = adaptiveContentColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(adaptiveContentColor.copy(alpha = 0.2f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progressFraction)
+                        .fillMaxHeight()
+                        .background(adaptiveContentColor)
+                )
             }
         }
     }
