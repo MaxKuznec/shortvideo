@@ -28,15 +28,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
@@ -98,22 +101,41 @@ fun VideoPageItem(
 
     var isPausedByUser by remember(video.id) { mutableStateOf(false) }
     var isBuffering by remember(video.id) { mutableStateOf(true) }
+    var errorMessage by remember(video.id) { mutableStateOf<String?>(null) }
+    var retryCounter by remember(video.id) { mutableIntStateOf(0) }
     var isLiked by remember(video.id) { mutableStateOf(false) }
     var likeCount by remember(video.id) { mutableIntStateOf(video.initialLikes) }
 
-    val exoPlayer = remember(video.id) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(video.videoUrl))
-            repeatMode = Player.REPEAT_MODE_ONE
-            prepare()
-        }
+    val exoPlayer = remember(video.id, retryCounter) {
+        errorMessage = null
+        isBuffering = true
+
+        val cacheDataSourceFactory = VideoCache.buildCacheDataSourceFactory(context)
+        val mediaSourceFactory = DefaultMediaSourceFactory(cacheDataSourceFactory)
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(video.videoUrl))
+                repeatMode = Player.REPEAT_MODE_ONE
+                prepare()
+            }
     }
 
-    // Отслеживание состояния буферизации
+    // Отслеживание состояния плеера и ошибок загрузки
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    errorMessage = null
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                errorMessage = "Не удалось загрузить видео (${error.errorCodeName})"
             }
         }
         exoPlayer.addListener(listener)
@@ -124,7 +146,11 @@ fun VideoPageItem(
     }
 
     // Управление воспроизведением при свайпе и паузе
-    LaunchedEffect(isActive, isPausedByUser) {
+    LaunchedEffect(isActive, isPausedByUser, errorMessage) {
+        if (errorMessage != null) {
+            exoPlayer.playWhenReady = false
+            return@LaunchedEffect
+        }
         if (isActive && !isPausedByUser) {
             exoPlayer.playWhenReady = true
         } else {
@@ -142,12 +168,12 @@ fun VideoPageItem(
     }
 
     // Пауза при сворачивании приложения
-    DisposableEffect(lifecycleOwner, exoPlayer, isActive, isPausedByUser) {
+    DisposableEffect(lifecycleOwner, exoPlayer, isActive, isPausedByUser, errorMessage) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false
                 Lifecycle.Event.ON_RESUME -> {
-                    if (isActive && !isPausedByUser) {
+                    if (isActive && !isPausedByUser && errorMessage == null) {
                         exoPlayer.playWhenReady = true
                     }
                 }
@@ -168,7 +194,9 @@ fun VideoPageItem(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                isPausedByUser = !isPausedByUser
+                if (errorMessage == null) {
+                    isPausedByUser = !isPausedByUser
+                }
             }
     ) {
         // Видеоплеер на весь экран
@@ -188,7 +216,7 @@ fun VideoPageItem(
         )
 
         // Индикатор загрузки по центру
-        if (isBuffering) {
+        if (isBuffering && errorMessage == null) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
                 color = Color.White,
@@ -196,8 +224,35 @@ fun VideoPageItem(
             )
         }
 
+        // Сообщение об ошибке с кнопкой повтора
+        if (errorMessage != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = errorMessage.orEmpty(),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+                Button(
+                    onClick = { retryCounter++ },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color.Black
+                    )
+                ) {
+                    Text(text = "Повторить")
+                }
+            }
+        }
+
         // Иконка паузы по центру при остановке пользователем
-        if (isPausedByUser && !isBuffering) {
+        if (isPausedByUser && !isBuffering && errorMessage == null) {
             Icon(
                 imageVector = Icons.Filled.PlayArrow,
                 contentDescription = "Пауза",
