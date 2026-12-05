@@ -326,6 +326,11 @@ fun MainAppContainer(videos: List<VideoItem>) {
         videos.filter { likedVideoIds.contains(it.id) }
     }
 
+    val currentVideo = videos.getOrNull(pagerState.currentPage)
+    val currentVideoId = currentVideo?.id
+    val isCurrentLiked = currentVideoId != null && likedVideoIds.contains(currentVideoId)
+    val currentDisplayLikes = (currentVideo?.initialLikes ?: 0) + if (isCurrentLiked) 1 else 0
+
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
@@ -350,6 +355,18 @@ fun MainAppContainer(videos: List<VideoItem>) {
         if (statusText != null) {
             delay(2500L)
             statusText = null
+        }
+    }
+
+    val toggleCurrentLike: () -> Unit = {
+        if (currentVideoId != null) {
+            val updated = if (isCurrentLiked) {
+                likedVideoIds - currentVideoId
+            } else {
+                likedVideoIds + currentVideoId
+            }
+            likedVideoIds = updated
+            ProfileStorage.saveLikedIds(context, updated)
         }
     }
 
@@ -401,29 +418,32 @@ fun MainAppContainer(videos: List<VideoItem>) {
             ) { pageIndex ->
                 val video = videos[pageIndex]
                 val isCurrentPage = pagerState.currentPage == pageIndex && !isProfileOpen
-                val isLiked = likedVideoIds.contains(video.id)
 
                 VideoPageItem(
                     video = video,
                     pageIndex = pageIndex,
                     totalCount = videos.size,
                     isActive = isCurrentPage,
-                    isMuted = isMuted,
-                    isLiked = isLiked,
-                    onToggleLike = {
-                        val updated = if (isLiked) {
-                            likedVideoIds - video.id
-                        } else {
-                            likedVideoIds + video.id
-                        }
-                        likedVideoIds = updated
-                        ProfileStorage.saveLikedIds(context, updated)
-                    },
-                    onToggleMute = { isMuted = !isMuted },
-                    onOpenProfile = { isProfileOpen = true }
+                    isMuted = isMuted
                 )
             }
         }
+
+        FloatingBottomCapsule(
+            isProfileOpen = isProfileOpen,
+            isMuted = isMuted,
+            isCurrentLiked = isCurrentLiked,
+            currentDisplayLikes = currentDisplayLikes,
+            onSelectFeed = { isProfileOpen = false },
+            onSelectProfile = { isProfileOpen = true },
+            onToggleLike = toggleCurrentLike,
+            onToggleMute = { isMuted = !isMuted },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        )
 
         if (statusText != null) {
             Surface(
@@ -444,6 +464,132 @@ fun MainAppContainer(videos: List<VideoItem>) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingBottomCapsule(
+    isProfileOpen: Boolean,
+    isMuted: Boolean,
+    isCurrentLiked: Boolean,
+    currentDisplayLikes: Int,
+    onSelectFeed: () -> Unit,
+    onSelectProfile: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleMute: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = Color(0xFF141414).copy(alpha = 0.92f)
+    val borderColor = Color.White.copy(alpha = 0.14f)
+    val contentColor = Color.White
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        if (!isProfileOpen) WarmAccent.copy(alpha = 0.16f) else Color.Transparent
+                    )
+                    .clickable { onSelectFeed() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.SmartDisplay,
+                    contentDescription = "Лента",
+                    tint = if (!isProfileOpen) WarmAccent else contentColor.copy(alpha = 0.78f),
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Лента",
+                    color = if (!isProfileOpen) WarmAccent else contentColor.copy(alpha = 0.78f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+
+            if (!isProfileOpen) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onToggleLike() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isCurrentLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = "Лайк",
+                        tint = if (isCurrentLiked) SoftCoralLike else contentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = currentDisplayLikes.toString(),
+                        color = contentColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable { onToggleMute() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                        contentDescription = "Звук",
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        if (isProfileOpen) WarmAccent.copy(alpha = 0.16f) else Color.Transparent
+                    )
+                    .clickable { onSelectProfile() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Person,
+                    contentDescription = "Личный профиль",
+                    tint = if (isProfileOpen) WarmAccent else contentColor.copy(alpha = 0.78f),
+                    modifier = Modifier.size(20.dp)
+                )
+                if (isProfileOpen) {
+                    Text(
+                        text = "Профиль",
+                        color = WarmAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -472,7 +618,7 @@ fun ProfileScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -833,11 +979,7 @@ fun VideoPageItem(
     pageIndex: Int,
     totalCount: Int,
     isActive: Boolean,
-    isMuted: Boolean,
-    isLiked: Boolean,
-    onToggleLike: () -> Unit,
-    onToggleMute: () -> Unit,
-    onOpenProfile: () -> Unit
+    isMuted: Boolean
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -854,8 +996,6 @@ fun VideoPageItem(
     var isLightBackground by remember(video.id) { mutableStateOf(false) }
     var videoAspectRatio by remember(video.id) { mutableFloatStateOf(screenRatio) }
     var progressFraction by remember(video.id) { mutableFloatStateOf(0f) }
-
-    val displayLikes = video.initialLikes + if (isLiked) 1 else 0
 
     LaunchedEffect(video.videoUrl) {
         isLightBackground = isVideoFrameLight(context, video.videoUrl)
@@ -1202,125 +1342,27 @@ fun VideoPageItem(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 74.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
-                ) {
-                    Text(
-                        text = video.author,
-                        color = adaptiveContentColor,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = true
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = video.description,
-                        color = adaptiveSecondaryColor,
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = true
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = pillContainerColor,
-                    border = BorderStroke(1.dp, pillBorderColor),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(WarmAccent.copy(alpha = 0.16f))
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.SmartDisplay,
-                                contentDescription = "Лента",
-                                tint = WarmAccent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Лента",
-                                color = WarmAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { onToggleLike() }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Лайк",
-                                tint = if (isLiked) SoftCoralLike else adaptiveContentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = displayLikes.toString(),
-                                color = adaptiveContentColor,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable { onToggleMute() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                contentDescription = "Звук",
-                                tint = adaptiveContentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable { onOpenProfile() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Person,
-                                contentDescription = "Личный профиль",
-                                tint = adaptiveContentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = video.author,
+                    color = adaptiveContentColor,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = true
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = video.description,
+                    color = adaptiveSecondaryColor,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = true
+                )
             }
 
             Box(
