@@ -1,5 +1,6 @@
 package com.example.shortvideo
 
+import android.content.Context
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -7,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -34,14 +33,55 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import java.io.File
+
+@UnstableApi
+private object LocalVideoCache {
+    private const val MAX_CACHE_BYTES: Long = 256L * 1024L * 1024L
+
+    @Volatile
+    private var simpleCache: SimpleCache? = null
+
+    fun getCache(context: Context): SimpleCache {
+        return simpleCache ?: synchronized(this) {
+            simpleCache ?: run {
+                val appContext = context.applicationContext
+                val cacheDir = File(appContext.cacheDir, "exo_video_cache")
+                val databaseProvider = StandaloneDatabaseProvider(appContext)
+                val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES)
+                SimpleCache(cacheDir, evictor, databaseProvider).also {
+                    simpleCache = it
+                }
+            }
+        }
+    }
+
+    fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
+        val appContext = context.applicationContext
+        val cache = getCache(appContext)
+        val upstreamFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+
+        return CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(upstreamFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +107,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@kotlin.OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoFeedScreen(videos: List<VideoItem>) {
     val pagerState = rememberPagerState(pageCount = { videos.size })
@@ -110,8 +149,9 @@ fun VideoPageItem(
         errorMessage = null
         isBuffering = true
 
-        val cacheDataSourceFactory = VideoCache.buildCacheDataSourceFactory(context)
-        val mediaSourceFactory = DefaultMediaSourceFactory(cacheDataSourceFactory)
+        val cacheDataSourceFactory = LocalVideoCache.buildCacheDataSourceFactory(context)
+        val mediaSourceFactory = DefaultMediaSourceFactory(context)
+            .setDataSourceFactory(cacheDataSourceFactory)
 
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -123,7 +163,6 @@ fun VideoPageItem(
             }
     }
 
-    // Отслеживание состояния плеера и ошибок загрузки
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -145,7 +184,6 @@ fun VideoPageItem(
         }
     }
 
-    // Управление воспроизведением при свайпе и паузе
     LaunchedEffect(isActive, isPausedByUser, errorMessage) {
         if (errorMessage != null) {
             exoPlayer.playWhenReady = false
@@ -162,12 +200,10 @@ fun VideoPageItem(
         }
     }
 
-    // Управление звуком
     LaunchedEffect(isMuted) {
         exoPlayer.volume = if (isMuted) 0f else 1f
     }
 
-    // Пауза при сворачивании приложения
     DisposableEffect(lifecycleOwner, exoPlayer, isActive, isPausedByUser, errorMessage) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -199,7 +235,6 @@ fun VideoPageItem(
                 }
             }
     ) {
-        // Видеоплеер на весь экран
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -215,7 +250,6 @@ fun VideoPageItem(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Индикатор загрузки по центру
         if (isBuffering && errorMessage == null) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
@@ -224,7 +258,6 @@ fun VideoPageItem(
             )
         }
 
-        // Сообщение об ошибке с кнопкой повтора
         if (errorMessage != null) {
             Column(
                 modifier = Modifier
@@ -251,7 +284,6 @@ fun VideoPageItem(
             }
         }
 
-        // Иконка паузы по центру при остановке пользователем
         if (isPausedByUser && !isBuffering && errorMessage == null) {
             Icon(
                 imageVector = Icons.Filled.PlayArrow,
@@ -263,7 +295,6 @@ fun VideoPageItem(
             )
         }
 
-        // Нижняя панель с информацией и минималистичными кнопками
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -273,7 +304,6 @@ fun VideoPageItem(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Описание и автор слева
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -294,7 +324,6 @@ fun VideoPageItem(
                 )
             }
 
-            // Действия справа (Лайк и Звук)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp)
