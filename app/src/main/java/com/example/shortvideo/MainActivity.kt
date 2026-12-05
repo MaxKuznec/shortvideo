@@ -74,6 +74,7 @@ private object LocalVideoCache {
         val appContext = context.applicationContext
         val cache = getCache(appContext)
         val upstreamFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("ShortVideoAndroid/1.0")
             .setAllowCrossProtocolRedirects(true)
 
         return CacheDataSource.Factory()
