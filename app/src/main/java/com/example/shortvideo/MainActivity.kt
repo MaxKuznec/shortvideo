@@ -55,6 +55,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -77,31 +78,43 @@ private object LocalVideoCache {
     @Volatile
     private var simpleCache: SimpleCache? = null
 
-    fun getCache(context: Context): SimpleCache {
-        return simpleCache ?: synchronized(this) {
-            simpleCache ?: run {
-                val appContext = context.applicationContext
-                val cacheDir = File(appContext.cacheDir, "exo_video_cache")
-                val databaseProvider = StandaloneDatabaseProvider(appContext)
-                val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES)
-                SimpleCache(cacheDir, evictor, databaseProvider).also {
-                    simpleCache = it
+    fun getCache(context: Context): SimpleCache? {
+        return try {
+            simpleCache ?: synchronized(this) {
+                simpleCache ?: run {
+                    val appContext = context.applicationContext
+                    val cacheDir = File(appContext.cacheDir, "exo_video_cache")
+                    if (!cacheDir.exists()) {
+                        cacheDir.mkdirs()
+                    }
+                    val databaseProvider = StandaloneDatabaseProvider(appContext)
+                    val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES)
+                    SimpleCache(cacheDir, evictor, databaseProvider).also {
+                        simpleCache = it
+                    }
                 }
             }
+        } catch (_: Exception) {
+            null
         }
     }
 
-    fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
+    fun buildHttpCacheDataSourceFactory(context: Context): DefaultDataSource.Factory {
         val appContext = context.applicationContext
-        val cache = getCache(appContext)
         val upstreamFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("ShortVideoAndroid/1.0")
             .setAllowCrossProtocolRedirects(true)
 
-        return CacheDataSource.Factory()
-            .setCache(cache)
-            .setUpstreamDataSourceFactory(upstreamFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val cache = getCache(appContext)
+        return if (cache != null) {
+            val cacheFactory = CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(upstreamFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            DefaultDataSource.Factory(appContext, cacheFactory)
+        } else {
+            DefaultDataSource.Factory(appContext, upstreamFactory)
+        }
     }
 }
 
@@ -140,7 +153,7 @@ private object AppPermissionsHelper {
     }
 }
 
-private suspend fun loadLocalVideosFromDevice(context: Context, limit: Int = 30): List<VideoItem> =
+private suspend fun loadLocalVideosFromDevice(context: Context, limit: Int = 20): List<VideoItem> =
     withContext(Dispatchers.IO) {
         if (!AppPermissionsHelper.hasVideoPermission(context)) {
             return@withContext emptyList()
@@ -160,31 +173,35 @@ private suspend fun loadLocalVideosFromDevice(context: Context, limit: Int = 30)
         val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC"
         val result = mutableListOf<VideoItem>()
 
-        context.contentResolver.query(
-            collection,
-            projection,
-            null,
-            null,
-            sortOrder
-        )?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+        try {
+            context.contentResolver.query(
+                collection,
+                projection,
+                null,
+                null,
+                sortOrder
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
 
-            while (cursor.moveToNext() && result.size < limit) {
-                val id = cursor.getLong(idColumn)
-                val displayName = cursor.getString(nameColumn) ?: "Локальное видео #$id"
-                val contentUri: Uri = ContentUris.withAppendedId(collection, id)
-                result.add(
-                    VideoItem(
-                        id = "local_$id",
-                        videoUrl = contentUri.toString(),
-                        author = "@device_storage",
-                        description = displayName,
-                        initialLikes = 0,
-                        isLocal = true
+                while (cursor.moveToNext() && result.size < limit) {
+                    val id = cursor.getLong(idColumn)
+                    val displayName = cursor.getString(nameColumn) ?: "Локальное видео #$id"
+                    val contentUri: Uri = ContentUris.withAppendedId(collection, id)
+                    result.add(
+                        VideoItem(
+                            id = "local_$id",
+                            videoUrl = contentUri.toString(),
+                            author = "@device_storage",
+                            description = displayName,
+                            initialLikes = 0,
+                            isLocal = true
+                        )
                     )
-                )
+                }
             }
+        } catch (_: Exception) {
+            return@withContext emptyList()
         }
 
         result
@@ -205,11 +222,11 @@ private suspend fun isVideoFrameLight(context: Context, videoUrl: String): Boole
                 )
             }
 
-            val frame: Bitmap? = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            val frame: Bitmap? = retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.frameAtTime
             if (frame == null) return@withContext false
 
-            val scaled = Bitmap.createScaledBitmap(frame, 24, 24, true)
+            val scaled = Bitmap.createScaledBitmap(frame, 16, 16, true)
             var luminanceSum = 0.0
             val pixelCount = scaled.width * scaled.height
 
@@ -228,12 +245,12 @@ private suspend fun isVideoFrameLight(context: Context, videoUrl: String): Boole
             if (!frame.isRecycled) frame.recycle()
 
             (luminanceSum / pixelCount) > 0.62
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         } finally {
             try {
                 retriever.release()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
@@ -270,7 +287,7 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
 
     var localVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     val allVideos = remember(baseVideos, localVideos) {
-        localVideos + baseVideos
+        baseVideos + localVideos
     }
 
     val pagerState = rememberPagerState(pageCount = { allVideos.size })
@@ -292,7 +309,7 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
             permissionStatusText = if (loaded.isEmpty()) {
                 "В памяти телефона не найдено видеофайлов"
             } else {
-                "Загружено видео с устройства: ${loaded.size}"
+                "Добавлено видео с устройства: ${loaded.size} (пролистай вниз)"
             }
         }
     }
@@ -308,9 +325,9 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
                 val loaded = loadLocalVideosFromDevice(context)
                 localVideos = loaded
                 permissionStatusText = if (loaded.isNotEmpty()) {
-                    "Загружено видео с устройства: ${loaded.size}"
+                    "Добавлено видео с устройства: ${loaded.size}"
                 } else {
-                    "Разрешение на видео выдано, файлов в памяти не найдено"
+                    "Разрешение выдано, видеофайлов не найдено"
                 }
             } else {
                 val grantedNow = results.count { it.value }
@@ -332,7 +349,8 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
         VerticalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
-            beyondBoundsPageCount = 1
+            beyondBoundsPageCount = 0,
+            key = { index -> allVideos[index].id }
         ) { pageIndex ->
             val isCurrentPage = pagerState.currentPage == pageIndex
             VideoPageItem(
@@ -453,21 +471,24 @@ fun VideoPageItem(
                 .build()
         }
 
-        val builder = ExoPlayer.Builder(context)
+        val dataSourceFactory = if (video.isLocal) {
+            DefaultDataSource.Factory(context)
+        } else {
+            LocalVideoCache.buildHttpCacheDataSourceFactory(context)
+        }
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(context)
+            .setDataSourceFactory(dataSourceFactory)
+
+        ExoPlayer.Builder(context)
             .setTrackSelector(trackSelector)
-
-        if (!video.isLocal) {
-            val cacheDataSourceFactory = LocalVideoCache.buildCacheDataSourceFactory(context)
-            val mediaSourceFactory = DefaultMediaSourceFactory(context)
-                .setDataSourceFactory(cacheDataSourceFactory)
-            builder.setMediaSourceFactory(mediaSourceFactory)
-        }
-
-        builder.build().apply {
-            setMediaItem(MediaItem.fromUri(video.videoUrl))
-            repeatMode = Player.REPEAT_MODE_ONE
-            prepare()
-        }
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(Uri.parse(video.videoUrl)))
+                repeatMode = Player.REPEAT_MODE_ONE
+                prepare()
+            }
     }
 
     DisposableEffect(exoPlayer) {
