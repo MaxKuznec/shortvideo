@@ -20,6 +20,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -71,6 +73,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
@@ -92,6 +95,7 @@ object ProfileStorage {
     private const val PREFS_NAME = "shortvideo_profile_prefs"
     private const val KEY_NICKNAME = "nickname"
     private const val KEY_BIO = "bio"
+    private const val KEY_LIKED_IDS = "liked_video_ids"
 
     fun load(context: Context): ProfileData {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -108,6 +112,18 @@ object ProfileStorage {
             .edit()
             .putString(KEY_NICKNAME, cleanNick)
             .putString(KEY_BIO, profile.bio.trim())
+            .apply()
+    }
+
+    fun loadLikedIds(context: Context): Set<String> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet(KEY_LIKED_IDS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun saveLikedIds(context: Context, ids: Set<String>) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_LIKED_IDS, ids)
             .apply()
     }
 }
@@ -287,16 +303,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainAppContainer(videos: List<VideoItem>) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { videos.size })
 
     var isProfileOpen by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
-    var likedVideoIds by remember { mutableStateOf(setOf<String>()) }
+    var likedVideoIds by remember { mutableStateOf(ProfileStorage.loadLikedIds(context)) }
     var profile by remember { mutableStateOf(ProfileStorage.load(context)) }
     var missingPermissionsCount by remember {
         mutableIntStateOf(AppPermissionsHelper.missingPermissions(context).size)
     }
     var statusText by remember { mutableStateOf<String?>(null) }
+
+    val likedVideos = remember(videos, likedVideoIds) {
+        videos.filter { likedVideoIds.contains(it.id) }
+    }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -329,7 +350,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
         if (isProfileOpen) {
             ProfileScreen(
                 profile = profile,
-                likedCount = likedVideoIds.size,
+                likedVideos = likedVideos,
                 totalVideosCount = videos.size,
                 missingPermissionsCount = missingPermissionsCount,
                 onBackToFeed = { isProfileOpen = false },
@@ -337,6 +358,20 @@ fun MainAppContainer(videos: List<VideoItem>) {
                     ProfileStorage.save(context, updated)
                     profile = ProfileStorage.load(context)
                     statusText = "Профиль сохранён"
+                },
+                onOpenLikedVideo = { videoId ->
+                    val targetIndex = videos.indexOfFirst { it.id == videoId }
+                    if (targetIndex >= 0) {
+                        isProfileOpen = false
+                        coroutineScope.launch {
+                            pagerState.scrollToPage(targetIndex)
+                        }
+                    }
+                },
+                onRemoveLikedVideo = { videoId ->
+                    val updated = likedVideoIds - videoId
+                    likedVideoIds = updated
+                    ProfileStorage.saveLikedIds(context, updated)
                 },
                 onRequestPermissions = {
                     val pending = AppPermissionsHelper.missingPermissions(context)
@@ -367,11 +402,13 @@ fun MainAppContainer(videos: List<VideoItem>) {
                     isMuted = isMuted,
                     isLiked = isLiked,
                     onToggleLike = {
-                        likedVideoIds = if (isLiked) {
+                        val updated = if (isLiked) {
                             likedVideoIds - video.id
                         } else {
                             likedVideoIds + video.id
                         }
+                        likedVideoIds = updated
+                        ProfileStorage.saveLikedIds(context, updated)
                     },
                     onToggleMute = { isMuted = !isMuted },
                     onOpenProfile = { isProfileOpen = true }
@@ -405,240 +442,326 @@ fun MainAppContainer(videos: List<VideoItem>) {
 @Composable
 fun ProfileScreen(
     profile: ProfileData,
-    likedCount: Int,
+    likedVideos: List<VideoItem>,
     totalVideosCount: Int,
     missingPermissionsCount: Int,
     onBackToFeed: () -> Unit,
     onSaveProfile: (ProfileData) -> Unit,
+    onOpenLikedVideo: (String) -> Unit,
+    onRemoveLikedVideo: (String) -> Unit,
     onRequestPermissions: () -> Unit,
     onClearCache: () -> Unit
 ) {
     var nicknameInput by remember(profile.nickname) { mutableStateOf(profile.nickname) }
     var bioInput by remember(profile.bio) { mutableStateOf(profile.bio) }
 
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .padding(horizontal = 20.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        item {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onBackToFeed) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Назад в ленту",
-                        tint = Color.White
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(onClick = onBackToFeed) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Назад в ленту",
+                            tint = Color.White
+                        )
+                    }
+                    Text(
+                        text = "Личный профиль",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = "Личный профиль",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
 
-            TextButton(onClick = onBackToFeed) {
-                Text(
-                    text = "В ленту",
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 14.sp
-                )
+                TextButton(onClick = onBackToFeed) {
+                    Text(
+                        text = "В ленту",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 14.sp
+                    )
+                }
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1E1E1E)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.nickname,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = profile.bio.ifBlank { "Без описания" },
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF1E1E1E)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF141414))
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Person,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = likedVideos.size.toString(),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Лайки",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = totalVideosCount.toString(),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Видео",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (missingPermissionsCount == 0) "ОК" else missingPermissionsCount.toString(),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (missingPermissionsCount == 0) "Доступы" else "Нет прав",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp
+                    )
+                }
             }
+        }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = profile.nickname,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        item {
+            OutlinedTextField(
+                value = nicknameInput,
+                onValueChange = { nicknameInput = it },
+                label = { Text("Имя профиля") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.White,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
+                    focusedLabelColor = Color.White,
+                    unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+            )
+        }
+
+        item {
+            OutlinedTextField(
+                value = bioInput,
+                onValueChange = { bioInput = it },
+                label = { Text("Статус") },
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.White,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
+                    focusedLabelColor = Color.White,
+                    unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
+                )
+            )
+        }
+
+        item {
+            Button(
+                onClick = {
+                    onSaveProfile(ProfileData(nickname = nicknameInput, bio = bioInput))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black
+                )
+            ) {
                 Text(
-                    text = profile.bio.ifBlank { "Без описания" },
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = "Сохранить профиль",
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF141414))
-                .padding(vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = likedCount.toString(),
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Лайки",
-                    color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 12.sp
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = totalVideosCount.toString(),
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Видео",
-                    color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 12.sp
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (missingPermissionsCount == 0) "ОК" else missingPermissionsCount.toString(),
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (missingPermissionsCount == 0) "Доступы" else "Нет прав",
-                    color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 12.sp
-                )
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRequestPermissions,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Security,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Разрешения",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onClearCache,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteSweep,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Очистить кэш",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
-        OutlinedTextField(
-            value = nicknameInput,
-            onValueChange = { nicknameInput = it },
-            label = { Text("Имя профиля") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
-                focusedLabelColor = Color.White,
-                unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
-            )
-        )
-
-        OutlinedTextField(
-            value = bioInput,
-            onValueChange = { bioInput = it },
-            label = { Text("Статус") },
-            maxLines = 2,
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
-                focusedLabelColor = Color.White,
-                unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
-            )
-        )
-
-        Button(
-            onClick = {
-                onSaveProfile(ProfileData(nickname = nicknameInput, bio = bioInput))
-            },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.White,
-                contentColor = Color.Black
-            )
-        ) {
+        item {
             Text(
-                text = "Сохранить профиль",
-                fontWeight = FontWeight.SemiBold
+                text = "Понравившиеся видео",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            OutlinedButton(
-                onClick = onRequestPermissions,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Security,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Разрешения",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        if (likedVideos.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141414))
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = "Пока нет понравившихся роликов. Нажми сердечко в ленте, чтобы сохранить видео сюда.",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
             }
+        } else {
+            items(likedVideos, key = { it.id }) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141414))
+                        .clickable { onOpenLikedVideo(item.id) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.author,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = item.description,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
-            OutlinedButton(
-                onClick = onClearCache,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.DeleteSweep,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Очистить кэш",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    IconButton(onClick = { onRemoveLikedVideo(item.id) }) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = "Убрать лайк",
+                            tint = Color(0xFFFF3B30)
+                        )
+                    }
+                }
             }
         }
     }
