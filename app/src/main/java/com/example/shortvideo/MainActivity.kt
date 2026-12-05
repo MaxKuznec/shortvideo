@@ -15,7 +15,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,9 +43,11 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -47,10 +57,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -79,6 +95,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,6 +104,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val ObsidianBg = Color(0xFF0B0B0D)
 private val GraphiteSurface = Color(0xFF151519)
@@ -95,6 +114,18 @@ private val SubtleHairline = Color(0xFF282830)
 private val SteelCyan = Color(0xFF22D3EE)
 private val SteelCyanDeep = Color(0xFF0284C7)
 private val AlertCoral = Color(0xFFEF4444)
+
+enum class AppScreen {
+    FEED,
+    PROFILE,
+    SETTINGS
+}
+
+enum class AvatarAnimStyle(val title: String) {
+    PULSE("Пульс"),
+    ORBIT("Орбита"),
+    WAVE("Волна")
+}
 
 data class PlayerErrorDetails(
     val codeName: String,
@@ -106,7 +137,17 @@ data class PlayerErrorDetails(
 
 data class ProfileData(
     val nickname: String,
-    val bio: String
+    val bio: String,
+    val avatarUri: String = "",
+    val avatarStyle: AvatarAnimStyle = AvatarAnimStyle.PULSE
+)
+
+data class AppSettingsData(
+    val themeName: String = "Обсидиан",
+    val language: String = "Русский",
+    val region: String = "RU",
+    val autoPlayFeed: Boolean = true,
+    val loopVideos: Boolean = true
 )
 
 data class VideoComment(
@@ -119,14 +160,30 @@ object ProfileStorage {
     private const val PREFS_NAME = "shortvideo_profile_prefs"
     private const val KEY_NICKNAME = "nickname"
     private const val KEY_BIO = "bio"
+    private const val KEY_AVATAR_URI = "avatar_uri"
+    private const val KEY_AVATAR_STYLE = "avatar_style"
     private const val KEY_LIKED_IDS = "liked_video_ids"
     private const val KEY_COMMENTS_JSON = "video_comments_json"
+
+    private const val KEY_THEME = "settings_theme"
+    private const val KEY_LANGUAGE = "settings_language"
+    private const val KEY_REGION = "settings_region"
+    private const val KEY_AUTOPLAY = "settings_autoplay"
+    private const val KEY_LOOP = "settings_loop"
 
     fun load(context: Context): ProfileData {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val nickname = prefs.getString(KEY_NICKNAME, "@viewer").orEmpty().ifBlank { "@viewer" }
         val bio = prefs.getString(KEY_BIO, "Смотрю короткие видео без регистрации").orEmpty()
-        return ProfileData(nickname = nickname, bio = bio)
+        val avatarUri = prefs.getString(KEY_AVATAR_URI, "").orEmpty()
+        val styleName = prefs.getString(KEY_AVATAR_STYLE, AvatarAnimStyle.PULSE.name).orEmpty()
+        val avatarStyle = AvatarAnimStyle.entries.firstOrNull { it.name == styleName } ?: AvatarAnimStyle.PULSE
+        return ProfileData(
+            nickname = nickname,
+            bio = bio,
+            avatarUri = avatarUri,
+            avatarStyle = avatarStyle
+        )
     }
 
     fun save(context: Context, profile: ProfileData) {
@@ -137,6 +194,30 @@ object ProfileStorage {
             .edit()
             .putString(KEY_NICKNAME, cleanNick)
             .putString(KEY_BIO, profile.bio.trim())
+            .putString(KEY_AVATAR_URI, profile.avatarUri.trim())
+            .putString(KEY_AVATAR_STYLE, profile.avatarStyle.name)
+            .apply()
+    }
+
+    fun loadSettings(context: Context): AppSettingsData {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return AppSettingsData(
+            themeName = prefs.getString(KEY_THEME, "Обсидиан").orEmpty().ifBlank { "Обсидиан" },
+            language = prefs.getString(KEY_LANGUAGE, "Русский").orEmpty().ifBlank { "Русский" },
+            region = prefs.getString(KEY_REGION, "RU").orEmpty().ifBlank { "RU" },
+            autoPlayFeed = prefs.getBoolean(KEY_AUTOPLAY, true),
+            loopVideos = prefs.getBoolean(KEY_LOOP, true)
+        )
+    }
+
+    fun saveSettings(context: Context, settings: AppSettingsData) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME, settings.themeName)
+            .putString(KEY_LANGUAGE, settings.language)
+            .putString(KEY_REGION, settings.region)
+            .putBoolean(KEY_AUTOPLAY, settings.autoPlayFeed)
+            .putBoolean(KEY_LOOP, settings.loopVideos)
             .apply()
     }
 
@@ -385,18 +466,20 @@ fun MainAppContainer(videos: List<VideoItem>) {
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { videos.size })
 
-    var isProfileOpen by remember { mutableStateOf(false) }
+    var currentScreen by remember { mutableStateOf(AppScreen.FEED) }
     var isQuickMenuOpen by remember { mutableStateOf(false) }
     var isCommentsOpen by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var likedVideoIds by remember { mutableStateOf(ProfileStorage.loadLikedIds(context)) }
     var commentsByVideo by remember { mutableStateOf(ProfileStorage.loadComments(context)) }
     var profile by remember { mutableStateOf(ProfileStorage.load(context)) }
+    var settings by remember { mutableStateOf(ProfileStorage.loadSettings(context)) }
     var missingPermissionsCount by remember {
         mutableIntStateOf(AppPermissionsHelper.missingPermissions(context).size)
     }
     var statusText by remember { mutableStateOf<String?>(null) }
 
+    val screenBg = if (settings.themeName == "Графит") Color(0xFF101114) else ObsidianBg
     val likedVideos = remember(videos, likedVideoIds) {
         videos.filter { likedVideoIds.contains(it.id) }
     }
@@ -463,77 +546,112 @@ fun MainAppContainer(videos: List<VideoItem>) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
-        if (isProfileOpen) {
-            ProfileScreen(
-                profile = profile,
-                likedVideos = likedVideos,
-                totalVideosCount = videos.size,
-                missingPermissionsCount = missingPermissionsCount,
-                onBackToFeed = {
-                    isQuickMenuOpen = false
-                    isProfileOpen = false
-                },
-                onSaveProfile = { updated ->
-                    ProfileStorage.save(context, updated)
-                    profile = ProfileStorage.load(context)
-                    statusText = "Профиль сохранён"
-                },
-                onOpenLikedVideo = { videoId ->
-                    val targetIndex = videos.indexOfFirst { it.id == videoId }
-                    if (targetIndex >= 0) {
+    Box(modifier = Modifier.fillMaxSize().background(screenBg)) {
+        when (currentScreen) {
+            AppScreen.PROFILE -> {
+                ProfileScreen(
+                    profile = profile,
+                    likedVideos = likedVideos,
+                    totalVideosCount = videos.size,
+                    missingPermissionsCount = missingPermissionsCount,
+                    onBackToFeed = {
                         isQuickMenuOpen = false
-                        isProfileOpen = false
-                        coroutineScope.launch {
-                            pagerState.scrollToPage(targetIndex)
+                        currentScreen = AppScreen.FEED
+                    },
+                    onOpenSettings = {
+                        isQuickMenuOpen = false
+                        currentScreen = AppScreen.SETTINGS
+                    },
+                    onSaveProfile = { updated ->
+                        ProfileStorage.save(context, updated)
+                        profile = ProfileStorage.load(context)
+                        statusText = "Профиль сохранён"
+                    },
+                    onOpenLikedVideo = { videoId ->
+                        val targetIndex = videos.indexOfFirst { it.id == videoId }
+                        if (targetIndex >= 0) {
+                            isQuickMenuOpen = false
+                            currentScreen = AppScreen.FEED
+                            coroutineScope.launch {
+                                pagerState.scrollToPage(targetIndex)
+                            }
                         }
-                    }
-                },
-                onRemoveLikedVideo = { videoId ->
-                    val updated = likedVideoIds - videoId
-                    likedVideoIds = updated
-                    ProfileStorage.saveLikedIds(context, updated)
-                },
-                onRequestPermissions = {
-                    val pending = AppPermissionsHelper.missingPermissions(context)
-                    if (pending.isNotEmpty()) {
-                        permissionsLauncher.launch(pending.toTypedArray())
-                    } else {
-                        statusText = "Все разрешения уже выданы"
-                    }
-                },
-                onClearCache = {
-                    LocalVideoCache.clearCacheNow(context)
-                    statusText = "Кэш видео очищен"
-                }
-            )
-        } else {
-            VerticalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondBoundsPageCount = 1
-            ) { pageIndex ->
-                val video = videos[pageIndex]
-                val isCurrentPage = pagerState.currentPage == pageIndex && !isProfileOpen && !isCommentsOpen
-                val isLiked = likedVideoIds.contains(video.id)
-                val displayLikes = video.initialLikes + if (isLiked) 1 else 0
-                val commentsCount = commentsByVideo[video.id].orEmpty().size
-
-                VideoPageItem(
-                    video = video,
-                    pageIndex = pageIndex,
-                    totalCount = videos.size,
-                    isActive = isCurrentPage,
-                    isMuted = isMuted,
-                    isLiked = isLiked,
-                    displayLikes = displayLikes,
-                    commentsCount = commentsCount,
-                    onToggleLike = toggleCurrentLike,
-                    onOpenComments = {
-                        isQuickMenuOpen = false
-                        isCommentsOpen = true
+                    },
+                    onRemoveLikedVideo = { videoId ->
+                        val updated = likedVideoIds - videoId
+                        likedVideoIds = updated
+                        ProfileStorage.saveLikedIds(context, updated)
+                    },
+                    onRequestPermissions = {
+                        val pending = AppPermissionsHelper.missingPermissions(context)
+                        if (pending.isNotEmpty()) {
+                            permissionsLauncher.launch(pending.toTypedArray())
+                        } else {
+                            statusText = "Все разрешения уже выданы"
+                        }
+                    },
+                    onClearCache = {
+                        LocalVideoCache.clearCacheNow(context)
+                        statusText = "Кэш видео очищен"
                     }
                 )
+            }
+
+            AppScreen.SETTINGS -> {
+                SettingsScreen(
+                    settings = settings,
+                    onBackToProfile = {
+                        isQuickMenuOpen = false
+                        currentScreen = AppScreen.PROFILE
+                    },
+                    onBackToFeed = {
+                        isQuickMenuOpen = false
+                        currentScreen = AppScreen.FEED
+                    },
+                    onUpdateSettings = { updated ->
+                        ProfileStorage.saveSettings(context, updated)
+                        settings = updated
+                        statusText = "Настройки обновлены"
+                    },
+                    onClearCache = {
+                        LocalVideoCache.clearCacheNow(context)
+                        statusText = "Кэш видео очищен"
+                    }
+                )
+            }
+
+            AppScreen.FEED -> {
+                VerticalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondBoundsPageCount = 1
+                ) { pageIndex ->
+                    val video = videos[pageIndex]
+                    val isCurrentPage = pagerState.currentPage == pageIndex &&
+                        currentScreen == AppScreen.FEED &&
+                        !isCommentsOpen
+                    val isLiked = likedVideoIds.contains(video.id)
+                    val displayLikes = video.initialLikes + if (isLiked) 1 else 0
+                    val commentsCount = commentsByVideo[video.id].orEmpty().size
+
+                    VideoPageItem(
+                        video = video,
+                        pageIndex = pageIndex,
+                        totalCount = videos.size,
+                        isActive = isCurrentPage,
+                        isMuted = isMuted,
+                        autoPlay = settings.autoPlayFeed,
+                        loopVideo = settings.loopVideos,
+                        isLiked = isLiked,
+                        displayLikes = displayLikes,
+                        commentsCount = commentsCount,
+                        onToggleLike = toggleCurrentLike,
+                        onOpenComments = {
+                            isQuickMenuOpen = false
+                            isCommentsOpen = true
+                        }
+                    )
+                }
             }
         }
 
@@ -551,7 +669,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
             )
         }
 
-        if (isCommentsOpen && !isProfileOpen && currentVideo != null) {
+        if (isCommentsOpen && currentScreen == AppScreen.FEED && currentVideo != null) {
             CommentsBottomSheet(
                 video = currentVideo,
                 comments = currentComments,
@@ -562,7 +680,7 @@ fun MainAppContainer(videos: List<VideoItem>) {
 
         if (!isCommentsOpen) {
             ExperimentDock(
-                isProfileOpen = isProfileOpen,
+                currentScreen = currentScreen,
                 isQuickMenuOpen = isQuickMenuOpen,
                 isMuted = isMuted,
                 isCurrentLiked = isCurrentLiked,
@@ -571,11 +689,15 @@ fun MainAppContainer(videos: List<VideoItem>) {
                 onToggleQuickMenu = { isQuickMenuOpen = !isQuickMenuOpen },
                 onSelectFeed = {
                     isQuickMenuOpen = false
-                    isProfileOpen = false
+                    currentScreen = AppScreen.FEED
                 },
                 onSelectProfile = {
                     isQuickMenuOpen = false
-                    isProfileOpen = true
+                    currentScreen = AppScreen.PROFILE
+                },
+                onSelectSettings = {
+                    isQuickMenuOpen = false
+                    currentScreen = AppScreen.SETTINGS
                 },
                 onOpenComments = {
                     isQuickMenuOpen = false
@@ -618,6 +740,119 @@ fun MainAppContainer(videos: List<VideoItem>) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedAvatarBadge(
+    avatarUri: String,
+    style: AvatarAnimStyle,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "avatar_anim")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+    val orbitAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbit_angle"
+    )
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
+
+    Box(
+        modifier = modifier.size(72.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when (style) {
+            AvatarAnimStyle.PULSE -> {
+                Box(
+                    modifier = Modifier
+                        .size(70.dp)
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .background(SteelCyan.copy(alpha = 0.22f))
+                )
+            }
+
+            AvatarAnimStyle.ORBIT -> {
+                Canvas(modifier = Modifier.size(70.dp)) {
+                    drawArc(
+                        color = SteelCyan,
+                        startAngle = orbitAngle,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    val rad = Math.toRadians(orbitAngle.toDouble())
+                    val radius = (size.minDimension / 2f) - 2.dp.toPx()
+                    val cx = size.width / 2f + (radius * cos(rad)).toFloat()
+                    val cy = size.height / 2f + (radius * sin(rad)).toFloat()
+                    drawCircle(
+                        color = SteelCyan,
+                        radius = 3.5.dp.toPx(),
+                        center = Offset(cx, cy)
+                    )
+                }
+            }
+
+            AvatarAnimStyle.WAVE -> {
+                val waveScale = 0.97f + 0.06f * sin(wavePhase.toDouble()).toFloat()
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .scale(waveScale)
+                        .clip(CircleShape)
+                        .background(SteelCyanDeep.copy(alpha = 0.28f))
+                )
+            }
+        }
+
+        val innerScale = if (style == AvatarAnimStyle.ORBIT) 1f else 0.96f + 0.04f * (pulseScale - 0.94f)
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .scale(innerScale)
+                .clip(CircleShape)
+                .background(GraphiteElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            if (avatarUri.isNotBlank()) {
+                AsyncImage(
+                    model = Uri.parse(avatarUri),
+                    contentDescription = "Аватар профиля",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Person,
+                    contentDescription = null,
+                    tint = SteelCyan,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .rotate(if (style == AvatarAnimStyle.WAVE) sin(wavePhase.toDouble()).toFloat() * 8f else 0f)
                 )
             }
         }
@@ -800,7 +1035,7 @@ private fun CommentsBottomSheet(
 
 @Composable
 private fun ExperimentDock(
-    isProfileOpen: Boolean,
+    currentScreen: AppScreen,
     isQuickMenuOpen: Boolean,
     isMuted: Boolean,
     isCurrentLiked: Boolean,
@@ -809,12 +1044,17 @@ private fun ExperimentDock(
     onToggleQuickMenu: () -> Unit,
     onSelectFeed: () -> Unit,
     onSelectProfile: () -> Unit,
+    onSelectSettings: () -> Unit,
     onOpenComments: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleMute: () -> Unit,
     onClearCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isFeed = currentScreen == AppScreen.FEED
+    val isProfile = currentScreen == AppScreen.PROFILE
+    val isSettings = currentScreen == AppScreen.SETTINGS
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -825,7 +1065,7 @@ private fun ExperimentDock(
                 shape = RoundedCornerShape(22.dp),
                 color = GraphiteElevated,
                 border = BorderStroke(1.dp, SubtleHairline),
-                modifier = Modifier.width(236.dp)
+                modifier = Modifier.width(238.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(8.dp),
@@ -834,16 +1074,22 @@ private fun ExperimentDock(
                     DockMenuActionRow(
                         icon = Icons.Filled.SmartDisplay,
                         title = "Лента",
-                        active = !isProfileOpen,
+                        active = isFeed,
                         onClick = onSelectFeed
                     )
                     DockMenuActionRow(
                         icon = Icons.Filled.Person,
                         title = "Профиль",
-                        active = isProfileOpen,
+                        active = isProfile,
                         onClick = onSelectProfile
                     )
-                    if (!isProfileOpen) {
+                    DockMenuActionRow(
+                        icon = Icons.Filled.Settings,
+                        title = "Настройки",
+                        active = isSettings,
+                        onClick = onSelectSettings
+                    )
+                    if (isFeed) {
                         DockMenuActionRow(
                             icon = Icons.Filled.ChatBubbleOutline,
                             title = "Комментарии ($currentCommentsCount)",
@@ -920,11 +1166,11 @@ private fun ExperimentDock(
                     DockTabChip(
                         icon = Icons.Filled.SmartDisplay,
                         label = "Лента",
-                        selected = !isProfileOpen,
+                        selected = isFeed,
                         onClick = onSelectFeed
                     )
 
-                    if (!isProfileOpen) {
+                    if (isFeed) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -962,6 +1208,13 @@ private fun ExperimentDock(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    } else {
+                        DockTabChip(
+                            icon = Icons.Filled.Settings,
+                            label = "Настройки",
+                            selected = isSettings,
+                            onClick = onSelectSettings
+                        )
                     }
                 }
             }
@@ -970,14 +1223,14 @@ private fun ExperimentDock(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(CircleShape)
-                    .background(if (isProfileOpen) GraphiteElevated else GraphiteSurface.copy(alpha = 0.94f))
+                    .background(if (isProfile) GraphiteElevated else GraphiteSurface.copy(alpha = 0.94f))
                     .clickable { onSelectProfile() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Person,
                     contentDescription = "Личный профиль",
-                    tint = if (isProfileOpen) SteelCyan else Color.White.copy(alpha = 0.85f),
+                    tint = if (isProfile) SteelCyan else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -1061,6 +1314,7 @@ fun ProfileScreen(
     totalVideosCount: Int,
     missingPermissionsCount: Int,
     onBackToFeed: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSaveProfile: (ProfileData) -> Unit,
     onOpenLikedVideo: (String) -> Unit,
     onRemoveLikedVideo: (String) -> Unit,
@@ -1069,11 +1323,20 @@ fun ProfileScreen(
 ) {
     var nicknameInput by remember(profile.nickname) { mutableStateOf(profile.nickname) }
     var bioInput by remember(profile.bio) { mutableStateOf(profile.bio) }
+    var avatarUriInput by remember(profile.avatarUri) { mutableStateOf(profile.avatarUri) }
+    var avatarStyleInput by remember(profile.avatarStyle) { mutableStateOf(profile.avatarStyle) }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            avatarUriInput = uri.toString()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 18.dp),
@@ -1120,18 +1383,30 @@ fun ProfileScreen(
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onBackToFeed() }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "В ленту",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = "Настройки",
+                                tint = SteelCyan
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onBackToFeed() }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "В ленту",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -1149,24 +1424,14 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .background(GraphiteElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Person,
-                            contentDescription = null,
-                            tint = SteelCyan,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
+                    AnimatedAvatarBadge(
+                        avatarUri = avatarUriInput,
+                        style = avatarStyleInput
+                    )
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = profile.nickname,
+                            text = nicknameInput.ifBlank { "@viewer" },
                             color = Color.White,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
@@ -1175,12 +1440,113 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = profile.bio.ifBlank { "Без описания" },
+                            text = bioInput.ifBlank { "Без описания" },
                             color = Color.White.copy(alpha = 0.7f),
                             fontSize = 13.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Анимация: ${avatarStyleInput.title}",
+                            color = SteelCyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = GraphiteSurface,
+                border = BorderStroke(1.dp, SubtleHairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Аватар и стиль анимации",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (avatarUriInput.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { avatarUriInput = "" }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Сброс",
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GraphiteElevated)
+                                    .clickable { avatarPickerLauncher.launch("image/*") }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Image,
+                                        contentDescription = null,
+                                        tint = SteelCyan,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Выбрать фото",
+                                        color = SteelCyan,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AvatarAnimStyle.entries.forEach { style ->
+                            val selected = avatarStyleInput == style
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) GraphiteElevated else ObsidianBg.copy(alpha = 0.5f))
+                                    .clickable { avatarStyleInput = style }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = style.title,
+                                    color = if (selected) SteelCyan else Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1254,7 +1620,14 @@ fun ProfileScreen(
         item {
             Button(
                 onClick = {
-                    onSaveProfile(ProfileData(nickname = nicknameInput, bio = bioInput))
+                    onSaveProfile(
+                        ProfileData(
+                            nickname = nicknameInput,
+                            bio = bioInput,
+                            avatarUri = avatarUriInput,
+                            avatarStyle = avatarStyleInput
+                        )
+                    )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1410,6 +1783,265 @@ fun ProfileScreen(
 }
 
 @Composable
+fun SettingsScreen(
+    settings: AppSettingsData,
+    onBackToProfile: () -> Unit,
+    onBackToFeed: () -> Unit,
+    onUpdateSettings: (AppSettingsData) -> Unit,
+    onClearCache: () -> Unit
+) {
+    val themes = listOf("Обсидиан", "Графит")
+    val languages = listOf("Русский", "English")
+    val regions = listOf("RU", "DE", "US")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = GraphiteSurface,
+                border = BorderStroke(1.dp, SubtleHairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconButton(onClick = onBackToProfile) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Назад в профиль",
+                                tint = Color.White
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GraphiteElevated)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Настройки",
+                                color = SteelCyan,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onBackToFeed() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "В ленту",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            OptionSelectorCard(
+                title = "Тема оформления",
+                options = themes,
+                selectedValue = settings.themeName,
+                onSelect = { onUpdateSettings(settings.copy(themeName = it)) }
+            )
+        }
+
+        item {
+            OptionSelectorCard(
+                title = "Язык интерфейса",
+                options = languages,
+                selectedValue = settings.language,
+                onSelect = { onUpdateSettings(settings.copy(language = it)) }
+            )
+        }
+
+        item {
+            OptionSelectorCard(
+                title = "Регион",
+                options = regions,
+                selectedValue = settings.region,
+                onSelect = { onUpdateSettings(settings.copy(region = it)) }
+            )
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = GraphiteSurface,
+                border = BorderStroke(1.dp, SubtleHairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Автовоспроизведение",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Запускать видео при открытии экрана в ленте",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Switch(
+                            checked = settings.autoPlayFeed,
+                            onCheckedChange = { onUpdateSettings(settings.copy(autoPlayFeed = it)) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = SteelCyan
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = SubtleHairline)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Зацикливать видео",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Повторять текущий ролик по кругу",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Switch(
+                            checked = settings.loopVideos,
+                            onCheckedChange = { onUpdateSettings(settings.copy(loopVideos = it)) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = SteelCyan
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            OutlinedButton(
+                onClick = onClearCache,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = GraphiteSurface
+                ),
+                border = BorderStroke(1.dp, SubtleHairline)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DeleteSweep,
+                    contentDescription = null,
+                    tint = SteelCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Очистить кэш видео",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionSelectorCard(
+    title: String,
+    options: List<String>,
+    selectedValue: String,
+    onSelect: (String) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = GraphiteSurface,
+        border = BorderStroke(1.dp, SubtleHairline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                options.forEach { option ->
+                    val selected = option == selectedValue
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) GraphiteElevated else ObsidianBg.copy(alpha = 0.5f))
+                            .clickable { onSelect(option) }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = option,
+                            color = if (selected) SteelCyan else Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatPillCard(
     value: String,
     label: String,
@@ -1449,6 +2081,8 @@ fun VideoPageItem(
     totalCount: Int,
     isActive: Boolean,
     isMuted: Boolean,
+    autoPlay: Boolean,
+    loopVideo: Boolean,
     isLiked: Boolean,
     displayLikes: Int,
     commentsCount: Int,
@@ -1463,13 +2097,17 @@ fun VideoPageItem(
     val screenHeightPx = configuration.screenHeightDp * context.resources.displayMetrics.density
     val screenRatio = if (screenHeightPx > 0f) screenWidthPx / screenHeightPx else (9f / 16f)
 
-    var isPausedByUser by remember(video.id) { mutableStateOf(false) }
+    var isPausedByUser by remember(video.id) { mutableStateOf(!autoPlay) }
     var isBuffering by remember(video.id) { mutableStateOf(true) }
     var errorDetails by remember(video.id) { mutableStateOf<PlayerErrorDetails?>(null) }
     var retryCounter by remember(video.id) { mutableIntStateOf(0) }
     var isLightBackground by remember(video.id) { mutableStateOf(false) }
     var videoAspectRatio by remember(video.id) { mutableFloatStateOf(screenRatio) }
     var progressFraction by remember(video.id) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(autoPlay, video.id) {
+        isPausedByUser = !autoPlay
+    }
 
     LaunchedEffect(video.videoUrl) {
         isLightBackground = isVideoFrameLight(context, video.videoUrl)
@@ -1541,9 +2179,16 @@ fun VideoPageItem(
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(Uri.parse(video.videoUrl)))
-                repeatMode = Player.REPEAT_MODE_ONE
+                repeatMode = if (loopVideo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 prepare()
             }
+    }
+
+    LaunchedEffect(loopVideo, exoPlayer) {
+        try {
+            exoPlayer.repeatMode = if (loopVideo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        } catch (_: Throwable) {
+        }
     }
 
     LaunchedEffect(isActive, exoPlayer, errorDetails) {
@@ -1622,7 +2267,7 @@ fun VideoPageItem(
             } else {
                 exoPlayer.playWhenReady = false
                 if (!isActive) {
-                    isPausedByUser = false
+                    isPausedByUser = !autoPlay
                     exoPlayer.seekTo(0)
                     progressFraction = 0f
                 }
@@ -1662,7 +2307,6 @@ fun VideoPageItem(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
