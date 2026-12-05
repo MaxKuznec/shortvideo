@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +52,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
@@ -67,6 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
 
 private data class PlayerErrorDetails(
     val codeName: String,
@@ -158,59 +161,36 @@ private object AppPermissionsHelper {
     }
 }
 
-private suspend fun loadLocalVideosFromDevice(context: Context, limit: Int = 20): List<VideoItem> =
-    withContext(Dispatchers.IO) {
-        if (!AppPermissionsHelper.hasVideoPermission(context)) {
-            return@withContext emptyList()
-        }
-
-        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        } else {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        }
-
-        val projection = arrayOf(
-            MediaStore.Video.Media._ID,
-            MediaStore.Video.Media.DISPLAY_NAME
-        )
-
-        val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC"
-        val result = mutableListOf<VideoItem>()
-
-        try {
-            context.contentResolver.query(
-                collection,
-                projection,
-                null,
-                null,
-                sortOrder
-            )?.use { cursor ->
-                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-
-                while (cursor.moveToNext() && result.size < limit) {
-                    val id = cursor.getLong(idColumn)
-                    val displayName = cursor.getString(nameColumn) ?: "Локальное видео #$id"
-                    val contentUri: Uri = ContentUris.withAppendedId(collection, id)
-                    result.add(
-                        VideoItem(
-                            id = "local_$id",
-                            videoUrl = contentUri.toString(),
-                            author = "@device_storage",
-                            description = displayName,
-                            initialLikes = 0,
-                            isLocal = true
-                        )
-                    )
-                }
-            }
-        } catch (_: Throwable) {
-            return@withContext emptyList()
-        }
-
-        result
+private suspend fun countLocalVideosOnDevice(context: Context): Int = withContext(Dispatchers.IO) {
+    if (!AppPermissionsHelper.hasVideoPermission(context)) {
+        return@withContext 0
     }
+
+    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    } else {
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    }
+
+    val projection = arrayOf(MediaStore.Video.Media._ID)
+    var count = 0
+
+    try {
+        context.contentResolver.query(
+            collection,
+            projection,
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            count = cursor.count
+        }
+    } catch (_: Throwable) {
+        return@withContext 0
+    }
+
+    count
+}
 
 private suspend fun isVideoFrameLight(context: Context, videoUrl: String): Boolean =
     withContext(Dispatchers.IO) {
@@ -277,7 +257,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Black
                 ) {
-                    VideoFeedScreen(baseVideos = SampleVideos.list)
+                    VideoFeedScreen(videos = SampleVideos.list)
                 }
             }
         }
@@ -286,58 +266,25 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun VideoFeedScreen(baseVideos: List<VideoItem>) {
+fun VideoFeedScreen(videos: List<VideoItem>) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var localVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-    val allVideos = remember(baseVideos, localVideos) {
-        baseVideos + localVideos
-    }
-
-    val pagerState = rememberPagerState(pageCount = { allVideos.size })
+    val pagerState = rememberPagerState(pageCount = { videos.size })
     var isMuted by remember { mutableStateOf(false) }
     var missingCount by remember { mutableIntStateOf(AppPermissionsHelper.missingPermissions(context).size) }
-    var permissionStatusText by remember { mutableStateOf<String?>(null) }
-
-    suspend fun refreshLocalVideosAndNotify(showBannerIfEmpty: Boolean = true) {
-        if (!AppPermissionsHelper.hasVideoPermission(context)) {
-            localVideos = emptyList()
-            if (showBannerIfEmpty) {
-                permissionStatusText = "Нет разрешения на чтение видео из памяти телефона"
-            }
-            return
-        }
-        val loaded = loadLocalVideosFromDevice(context)
-        localVideos = loaded
-        if (showBannerIfEmpty) {
-            permissionStatusText = if (loaded.isEmpty()) {
-                "В памяти телефона не найдено видеофайлов"
-            } else {
-                "Добавлено видео с устройства: ${loaded.size}"
-            }
-        }
-    }
+    var statusBannerText by remember { mutableStateOf<String?>(null) }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         val stillMissing = AppPermissionsHelper.missingPermissions(context)
         missingCount = stillMissing.size
-
-        coroutineScope.launch {
-            if (AppPermissionsHelper.hasVideoPermission(context)) {
-                val loaded = loadLocalVideosFromDevice(context)
-                localVideos = loaded
-                permissionStatusText = if (loaded.isNotEmpty()) {
-                    "Добавлено видео с устройства: ${loaded.size}"
-                } else {
-                    "Разрешение выдано, видеофайлов не найдено"
-                }
-            } else {
-                val grantedNow = results.count { it.value }
-                permissionStatusText = "Выдано разрешений: $grantedNow из ${results.size}"
-            }
+        val grantedNow = results.count { it.value }
+        statusBannerText = if (stillMissing.isEmpty()) {
+            "Разрешения (звук, контакты, личные файлы) выданы"
+        } else {
+            "Выдано разрешений: $grantedNow из ${results.size}"
         }
     }
 
@@ -345,8 +292,6 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
         val pending = AppPermissionsHelper.missingPermissions(context)
         if (pending.isNotEmpty()) {
             permissionsLauncher.launch(pending.toTypedArray())
-        } else {
-            refreshLocalVideosAndNotify(showBannerIfEmpty = false)
         }
     }
 
@@ -354,10 +299,9 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
         VerticalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
-            beyondBoundsPageCount = 0,
-            key = { index -> allVideos.getOrNull(index)?.id ?: index.toString() }
+            beyondBoundsPageCount = 1
         ) { pageIndex ->
-            val video = allVideos.getOrNull(pageIndex) ?: return@VerticalPager
+            val video = videos[pageIndex]
             val isCurrentPage = pagerState.currentPage == pageIndex
             VideoPageItem(
                 video = video,
@@ -369,13 +313,14 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
                     if (pending.isNotEmpty()) {
                         permissionsLauncher.launch(pending.toTypedArray())
                     } else {
-                        permissionStatusText = "Все разрешения уже выданы"
+                        statusBannerText = "Все разрешения уже выданы"
                     }
                 },
-                onLoadLocalVideos = {
+                onCheckLocalMedia = {
                     if (AppPermissionsHelper.hasVideoPermission(context)) {
                         coroutineScope.launch {
-                            refreshLocalVideosAndNotify(showBannerIfEmpty = true)
+                            val total = countLocalVideosOnDevice(context)
+                            statusBannerText = "Доступ к медиафайлам есть. Найдено видео: $total"
                         }
                     } else {
                         permissionsLauncher.launch(AppPermissionsHelper.requiredPermissions().toTypedArray())
@@ -385,7 +330,7 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
             )
         }
 
-        if (permissionStatusText != null) {
+        if (statusBannerText != null) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -401,7 +346,7 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = permissionStatusText.orEmpty(),
+                        text = statusBannerText.orEmpty(),
                         fontSize = 12.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -411,7 +356,7 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
                         text = "ОК",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { permissionStatusText = null }
+                        modifier = Modifier.clickable { statusBannerText = null }
                     )
                 }
             }
@@ -427,11 +372,16 @@ fun VideoPageItem(
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     onRequestPermissions: () -> Unit,
-    onLoadLocalVideos: () -> Unit,
+    onCheckLocalMedia: () -> Unit,
     hasMissingPermissions: Boolean
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val configuration = LocalConfiguration.current
+
+    val screenWidthPx = configuration.screenWidthDp * context.resources.displayMetrics.density
+    val screenHeightPx = configuration.screenHeightDp * context.resources.displayMetrics.density
+    val screenRatio = if (screenHeightPx > 0f) screenWidthPx / screenHeightPx else (9f / 16f)
 
     var isPausedByUser by remember(video.id) { mutableStateOf(false) }
     var isBuffering by remember(video.id) { mutableStateOf(true) }
@@ -440,9 +390,18 @@ fun VideoPageItem(
     var isLiked by remember(video.id) { mutableStateOf(false) }
     var likeCount by remember(video.id) { mutableIntStateOf(video.initialLikes) }
     var isLightBackground by remember(video.id) { mutableStateOf(false) }
+    var videoAspectRatio by remember(video.id) { mutableFloatStateOf(screenRatio) }
 
     LaunchedEffect(video.videoUrl) {
         isLightBackground = isVideoFrameLight(context, video.videoUrl)
+    }
+
+    val resizeMode = remember(videoAspectRatio, screenRatio) {
+        if (abs(videoAspectRatio - screenRatio) > 0.45f) {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT
+        } else {
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        }
     }
 
     val adaptiveContentColor = if (isLightBackground) Color(0xFF121212) else Color.White
@@ -489,6 +448,24 @@ fun VideoPageItem(
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     errorDetails = null
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val rotatedWidth = if (videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270) {
+                        videoSize.height.toFloat()
+                    } else {
+                        videoSize.width.toFloat()
+                    }
+                    val rotatedHeight = if (videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270) {
+                        videoSize.width.toFloat()
+                    } else {
+                        videoSize.height.toFloat()
+                    }
+                    if (rotatedHeight > 0f) {
+                        videoAspectRatio = (rotatedWidth / rotatedHeight) * videoSize.pixelWidthHeightRatio
+                    }
                 }
             }
 
@@ -581,7 +558,7 @@ fun VideoPageItem(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    this.resizeMode = resizeMode
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -590,7 +567,7 @@ fun VideoPageItem(
             },
             update = { playerView ->
                 playerView.player = exoPlayer
-                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                playerView.resizeMode = resizeMode
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -759,12 +736,12 @@ fun VideoPageItem(
                 }
 
                 IconButton(
-                    onClick = onLoadLocalVideos,
+                    onClick = onCheckLocalMedia,
                     modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.VideoLibrary,
-                        contentDescription = "Видео из памяти",
+                        contentDescription = "Проверка видеофайлов",
                         tint = adaptiveContentColor,
                         modifier = Modifier.size(24.dp)
                     )
