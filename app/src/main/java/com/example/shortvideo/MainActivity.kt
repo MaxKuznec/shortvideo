@@ -37,7 +37,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +51,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
@@ -69,7 +67,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.abs
 
 @androidx.annotation.OptIn(UnstableApi::class)
 private object LocalVideoCache {
@@ -94,7 +91,7 @@ private object LocalVideoCache {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -200,7 +197,7 @@ private suspend fun loadLocalVideosFromDevice(context: Context, limit: Int = 20)
                     )
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return@withContext emptyList()
         }
 
@@ -309,7 +306,7 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
             permissionStatusText = if (loaded.isEmpty()) {
                 "В памяти телефона не найдено видеофайлов"
             } else {
-                "Добавлено видео с устройства: ${loaded.size} (пролистай вниз)"
+                "Добавлено видео с устройства: ${loaded.size}"
             }
         }
     }
@@ -350,11 +347,12 @@ fun VideoFeedScreen(baseVideos: List<VideoItem>) {
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
             beyondBoundsPageCount = 0,
-            key = { index -> allVideos[index].id }
+            key = { index -> allVideos.getOrNull(index)?.id ?: index.toString() }
         ) { pageIndex ->
+            val video = allVideos.getOrNull(pageIndex) ?: return@VerticalPager
             val isCurrentPage = pagerState.currentPage == pageIndex
             VideoPageItem(
-                video = allVideos[pageIndex],
+                video = video,
                 isActive = isCurrentPage,
                 isMuted = isMuted,
                 onToggleMute = { isMuted = !isMuted },
@@ -426,11 +424,6 @@ fun VideoPageItem(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val configuration = LocalConfiguration.current
-
-    val screenWidthPx = configuration.screenWidthDp * context.resources.displayMetrics.density
-    val screenHeightPx = configuration.screenHeightDp * context.resources.displayMetrics.density
-    val screenRatio = if (screenHeightPx > 0f) screenWidthPx / screenHeightPx else (9f / 16f)
 
     var isPausedByUser by remember(video.id) { mutableStateOf(false) }
     var isBuffering by remember(video.id) { mutableStateOf(true) }
@@ -439,18 +432,9 @@ fun VideoPageItem(
     var isLiked by remember(video.id) { mutableStateOf(false) }
     var likeCount by remember(video.id) { mutableIntStateOf(video.initialLikes) }
     var isLightBackground by remember(video.id) { mutableStateOf(false) }
-    var videoAspectRatio by remember(video.id) { mutableFloatStateOf(screenRatio) }
 
     LaunchedEffect(video.videoUrl) {
         isLightBackground = isVideoFrameLight(context, video.videoUrl)
-    }
-
-    val resizeMode = remember(videoAspectRatio, screenRatio) {
-        if (abs(videoAspectRatio - screenRatio) > 0.45f) {
-            AspectRatioFrameLayout.RESIZE_MODE_FIT
-        } else {
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        }
     }
 
     val adaptiveContentColor = if (isLightBackground) Color(0xFF121212) else Color.White
@@ -500,24 +484,6 @@ fun VideoPageItem(
                 }
             }
 
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    val rotatedWidth = if (videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270) {
-                        videoSize.height.toFloat()
-                    } else {
-                        videoSize.width.toFloat()
-                    }
-                    val rotatedHeight = if (videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270) {
-                        videoSize.width.toFloat()
-                    } else {
-                        videoSize.height.toFloat()
-                    }
-                    if (rotatedHeight > 0f) {
-                        videoAspectRatio = (rotatedWidth / rotatedHeight) * videoSize.pixelWidthHeightRatio
-                    }
-                }
-            }
-
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
                 errorMessage = "Не удалось загрузить видео (${error.errorCodeName})"
@@ -526,40 +492,52 @@ fun VideoPageItem(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
-            exoPlayer.release()
-        }
-    }
-
-    LaunchedEffect(isActive, isPausedByUser, errorMessage) {
-        if (errorMessage != null) {
-            exoPlayer.playWhenReady = false
-            return@LaunchedEffect
-        }
-        if (isActive && !isPausedByUser) {
-            exoPlayer.playWhenReady = true
-        } else {
-            exoPlayer.playWhenReady = false
-            if (!isActive) {
-                isPausedByUser = false
-                exoPlayer.seekTo(0)
+            try {
+                exoPlayer.release()
+            } catch (_: Throwable) {
             }
         }
     }
 
-    LaunchedEffect(isMuted) {
-        exoPlayer.volume = if (isMuted) 0f else 1f
+    LaunchedEffect(isActive, isPausedByUser, errorMessage, exoPlayer) {
+        try {
+            if (errorMessage != null) {
+                exoPlayer.playWhenReady = false
+                return@LaunchedEffect
+            }
+            if (isActive && !isPausedByUser) {
+                exoPlayer.playWhenReady = true
+            } else {
+                exoPlayer.playWhenReady = false
+                if (!isActive) {
+                    isPausedByUser = false
+                    exoPlayer.seekTo(0)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    LaunchedEffect(isMuted, exoPlayer) {
+        try {
+            exoPlayer.volume = if (isMuted) 0f else 1f
+        } catch (_: Throwable) {
+        }
     }
 
     DisposableEffect(lifecycleOwner, exoPlayer, isActive, isPausedByUser, errorMessage) {
         val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false
-                Lifecycle.Event.ON_RESUME -> {
-                    if (isActive && !isPausedByUser && errorMessage == null) {
-                        exoPlayer.playWhenReady = true
+            try {
+                when (event) {
+                    Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false
+                    Lifecycle.Event.ON_RESUME -> {
+                        if (isActive && !isPausedByUser && errorMessage == null) {
+                            exoPlayer.playWhenReady = true
+                        }
                     }
+                    else -> Unit
                 }
-                else -> Unit
+            } catch (_: Throwable) {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -586,7 +564,7 @@ fun VideoPageItem(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
-                    this.resizeMode = resizeMode
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -594,7 +572,8 @@ fun VideoPageItem(
                 }
             },
             update = { playerView ->
-                playerView.resizeMode = resizeMode
+                playerView.player = exoPlayer
+                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             },
             modifier = Modifier.fillMaxSize()
         )
