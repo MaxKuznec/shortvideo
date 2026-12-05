@@ -634,8 +634,7 @@ fun VideoPageItem(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 Text(
                     text = video.author,
