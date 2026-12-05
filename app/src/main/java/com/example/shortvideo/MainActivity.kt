@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -25,6 +26,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -64,6 +66,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -95,7 +98,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -380,6 +382,18 @@ private object AppPermissionsHelper {
         return requiredPermissions().filter { permission ->
             ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
         }
+    }
+}
+
+private fun loadBitmapFromUri(context: Context, uriString: String): Bitmap? {
+    if (uriString.isBlank()) return null
+    return try {
+        val uri = Uri.parse(uriString)
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)
+        }
+    } catch (_: Throwable) {
+        null
     }
 }
 
@@ -752,6 +766,9 @@ private fun AnimatedAvatarBadge(
     style: AvatarAnimStyle,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val avatarBitmap = remember(avatarUri) { loadBitmapFromUri(context, avatarUri) }
+
     val infiniteTransition = rememberInfiniteTransition(label = "avatar_anim")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.94f,
@@ -838,9 +855,9 @@ private fun AnimatedAvatarBadge(
                 .background(GraphiteElevated),
             contentAlignment = Alignment.Center
         ) {
-            if (avatarUri.isNotBlank()) {
-                AsyncImage(
-                    model = Uri.parse(avatarUri),
+            if (avatarBitmap != null) {
+                Image(
+                    bitmap = avatarBitmap.asImageBitmap(),
                     contentDescription = "Аватар профиля",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
