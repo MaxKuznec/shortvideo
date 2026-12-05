@@ -68,6 +68,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private data class PlayerErrorDetails(
+    val codeName: String,
+    val code: Int,
+    val message: String,
+    val causeInfo: String,
+    val sourceInfo: String
+)
+
 @androidx.annotation.OptIn(UnstableApi::class)
 private object LocalVideoCache {
     private const val MAX_CACHE_BYTES: Long = 512L * 1024L * 1024L
@@ -427,7 +435,7 @@ fun VideoPageItem(
 
     var isPausedByUser by remember(video.id) { mutableStateOf(false) }
     var isBuffering by remember(video.id) { mutableStateOf(true) }
-    var errorMessage by remember(video.id) { mutableStateOf<String?>(null) }
+    var errorDetails by remember(video.id) { mutableStateOf<PlayerErrorDetails?>(null) }
     var retryCounter by remember(video.id) { mutableIntStateOf(0) }
     var isLiked by remember(video.id) { mutableStateOf(false) }
     var likeCount by remember(video.id) { mutableIntStateOf(video.initialLikes) }
@@ -446,7 +454,7 @@ fun VideoPageItem(
     }
 
     val exoPlayer = remember(video.id, retryCounter) {
-        errorMessage = null
+        errorDetails = null
         isBuffering = true
 
         val trackSelector = DefaultTrackSelector(context).apply {
@@ -475,18 +483,27 @@ fun VideoPageItem(
             }
     }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer, video) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
-                    errorMessage = null
+                    errorDetails = null
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                errorMessage = "Не удалось загрузить видео (${error.errorCodeName})"
+                val causeClass = error.cause?.javaClass?.simpleName ?: "None"
+                val causeMsg = error.cause?.message?.takeIf { it.isNotBlank() } ?: "-"
+                val errMsg = error.message?.takeIf { it.isNotBlank() } ?: "-"
+                errorDetails = PlayerErrorDetails(
+                    codeName = error.errorCodeName,
+                    code = error.errorCode,
+                    message = errMsg,
+                    causeInfo = "$causeClass: $causeMsg",
+                    sourceInfo = "id=${video.id}, local=${video.isLocal}, url=${video.videoUrl}"
+                )
             }
         }
         exoPlayer.addListener(listener)
@@ -499,9 +516,9 @@ fun VideoPageItem(
         }
     }
 
-    LaunchedEffect(isActive, isPausedByUser, errorMessage, exoPlayer) {
+    LaunchedEffect(isActive, isPausedByUser, errorDetails, exoPlayer) {
         try {
-            if (errorMessage != null) {
+            if (errorDetails != null) {
                 exoPlayer.playWhenReady = false
                 return@LaunchedEffect
             }
@@ -525,13 +542,13 @@ fun VideoPageItem(
         }
     }
 
-    DisposableEffect(lifecycleOwner, exoPlayer, isActive, isPausedByUser, errorMessage) {
+    DisposableEffect(lifecycleOwner, exoPlayer, isActive, isPausedByUser, errorDetails) {
         val observer = LifecycleEventObserver { _, event ->
             try {
                 when (event) {
                     Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false
                     Lifecycle.Event.ON_RESUME -> {
-                        if (isActive && !isPausedByUser && errorMessage == null) {
+                        if (isActive && !isPausedByUser && errorDetails == null) {
                             exoPlayer.playWhenReady = true
                         }
                     }
@@ -554,7 +571,7 @@ fun VideoPageItem(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                if (errorMessage == null) {
+                if (errorDetails == null) {
                     isPausedByUser = !isPausedByUser
                 }
             }
@@ -578,7 +595,7 @@ fun VideoPageItem(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (isBuffering && errorMessage == null) {
+        if (isBuffering && errorDetails == null) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
                 color = adaptiveContentColor,
@@ -586,33 +603,77 @@ fun VideoPageItem(
             )
         }
 
-        if (errorMessage != null) {
-            Column(
+        if (errorDetails != null) {
+            val details = errorDetails!!
+            Surface(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 20.dp),
+                color = Color(0xFF181818),
+                contentColor = Color.White,
+                shape = MaterialTheme.shapes.small
             ) {
-                Text(
-                    text = errorMessage.orEmpty(),
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center
-                )
-                Button(
-                    onClick = { retryCounter++ },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black
-                    )
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(text = "Повторить")
+                    Text(
+                        text = "Ошибка плеера (${details.code})",
+                        color = Color(0xFFFF6B6B),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = details.codeName,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Сообщение: ${details.message}",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Причина: ${details.causeInfo}",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = details.sourceInfo,
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = { retryCounter++ },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Text(text = "Повторить")
+                    }
                 }
             }
         }
 
-        if (isPausedByUser && !isBuffering && errorMessage == null) {
+        if (isPausedByUser && !isBuffering && errorDetails == null) {
             Icon(
                 imageVector = Icons.Filled.PlayArrow,
                 contentDescription = "Пауза",
