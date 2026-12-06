@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -123,7 +124,6 @@ private val SteelCyanDeep = Color(0xFF0284C7)
 private val AlertCoral = Color(0xFFEF4444)
 
 enum class AppScreen { FEED, NOTIFICATIONS, PROFILE, SETTINGS }
-
 enum class FeedTab { FOR_YOU, SUBSCRIPTIONS }
 
 enum class AvatarAnimStyle(val titleRu: String, val titleEn: String) {
@@ -514,10 +514,9 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
 
     var customVideos by remember { mutableStateOf(ProfileStorage.loadCustomVideos(context)) }
     val allVideos = remember(customVideos, baseVideos) { customVideos + baseVideos }
-    
     var currentTab by remember { mutableStateOf(FeedTab.FOR_YOU) }
     var subscriptions by remember { mutableStateOf(ProfileStorage.loadSubscriptions(context)) }
-    
+
     val videos = remember(allVideos, subscriptions, currentTab) {
         if (currentTab == FeedTab.SUBSCRIPTIONS) {
             allVideos.filter { subscriptions.contains(it.author) }
@@ -525,7 +524,7 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
             allVideos
         }
     }
-    
+
     val pagerState = rememberPagerState(pageCount = { videos.size })
 
     var currentScreen by remember { mutableStateOf(AppScreen.FEED) }
@@ -740,7 +739,6 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
                             }
                         }
                     )
-                    
                     if (videos.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
@@ -789,14 +787,17 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
 
         if (!isCommentsOpen) {
             FourTabBottomBar(
-                currentScreen = currentScreen, isEn = isEn,
+                currentScreen = currentScreen,
+                isEn = isEn,
                 unreadNotificationsCount = notifications.size,
                 onSelectFeed = { currentScreen = AppScreen.FEED },
                 onSelectNotifications = { currentScreen = AppScreen.NOTIFICATIONS },
                 onUploadVideo = { videoUploadLauncher.launch("video/*") },
                 onSelectProfile = { currentScreen = AppScreen.PROFILE },
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
             )
         }
 
@@ -867,69 +868,160 @@ private fun FeedTabButton(
         )
     }
 }
+
 @Composable
 private fun FourTabBottomBar(
-    currentScreen: AppScreen, isEn: Boolean, unreadNotificationsCount: Int,
-    onSelectFeed: () -> Unit, onSelectNotifications: () -> Unit,
-    onUploadVideo: () -> Unit, onSelectProfile: () -> Unit,
+    currentScreen: AppScreen,
+    isEn: Boolean,
+    unreadNotificationsCount: Int,
+    onSelectFeed: () -> Unit,
+    onSelectNotifications: () -> Unit,
+    onUploadVideo: () -> Unit,
+    onSelectProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = GraphiteSurface.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, SubtleHairline),
+    Box(
         modifier = modifier
+            .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = GraphiteSurface.copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, SubtleHairline.copy(alpha = 0.6f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .shadow(
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(32.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.4f),
+                    spotColor = Color.Black.copy(alpha = 0.4f)
+                )
         ) {
-            BottomNavTabItem(Icons.Filled.SmartDisplay, if (isEn) "Feed" else "Лента",
-                currentScreen == AppScreen.FEED, onSelectFeed, Modifier.weight(1f))
-            BottomNavTabItem(Icons.Filled.Notifications, if (isEn) "Alerts" else "Оповещения",
-                currentScreen == AppScreen.NOTIFICATIONS, onSelectNotifications, Modifier.weight(1f),
-                badgeCount = unreadNotificationsCount)
-            BottomNavTabItem(Icons.Filled.AddCircleOutline, if (isEn) "Upload" else "Загрузить",
-                false, onUploadVideo, Modifier.weight(1f), isAccentAction = true)
-            BottomNavTabItem(Icons.Filled.Person, if (isEn) "Profile" else "Профиль",
-                currentScreen == AppScreen.PROFILE || currentScreen == AppScreen.SETTINGS,
-                onSelectProfile, Modifier.weight(1f))
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                FloatingTabItem(
+                    icon = Icons.Filled.SmartDisplay,
+                    label = if (isEn) "Feed" else "Лента",
+                    selected = currentScreen == AppScreen.FEED,
+                    onClick = onSelectFeed,
+                    modifier = Modifier.weight(1f)
+                )
+
+                FloatingTabItem(
+                    icon = Icons.Filled.Notifications,
+                    label = if (isEn) "Alerts" else "Оповещения",
+                    selected = currentScreen == AppScreen.NOTIFICATIONS,
+                    onClick = onSelectNotifications,
+                    modifier = Modifier.weight(1f),
+                    badgeCount = unreadNotificationsCount
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                FloatingTabItem(
+                    icon = Icons.Filled.Person,
+                    label = if (isEn) "Profile" else "Профиль",
+                    selected = currentScreen == AppScreen.PROFILE || currentScreen == AppScreen.SETTINGS,
+                    onClick = onSelectProfile,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-20).dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = SteelCyan,
+                border = BorderStroke(3.dp, ObsidianBg),
+                modifier = Modifier
+                    .size(56.dp)
+                    .shadow(
+                        elevation = 12.dp,
+                        shape = CircleShape,
+                        ambientColor = SteelCyan.copy(alpha = 0.5f),
+                        spotColor = SteelCyan.copy(alpha = 0.5f)
+                    )
+                    .clickable { onUploadVideo() }
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AddCircleOutline,
+                    contentDescription = if (isEn) "Upload" else "Загрузить",
+                    tint = Color.Black,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .align(Alignment.Center)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun BottomNavTabItem(
-    icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit,
-    modifier: Modifier = Modifier, badgeCount: Int = 0, isAccentAction: Boolean = false
+private fun FloatingTabItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0
 ) {
-    val bgColor = when {
-        selected -> GraphiteElevated
-        isAccentAction -> SteelCyan.copy(alpha = 0.14f)
-        else -> Color.Transparent
-    }
-    val contentColor = when {
-        selected || isAccentAction -> SteelCyan
-        else -> Color.White.copy(alpha = 0.7f)
-    }
+    val contentColor = if (selected) SteelCyan else Color.White.copy(alpha = 0.55f)
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = modifier.clip(RoundedCornerShape(18.dp)).background(bgColor)
-            .clickable { onClick() }.padding(vertical = 7.dp, horizontal = 4.dp)
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(vertical = 8.dp, horizontal = 4.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Icon(icon, label, tint = contentColor, modifier = Modifier.size(20.dp))
+        Box {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(24.dp)
+            )
             if (badgeCount > 0) {
-                Text(if (badgeCount > 99) "99+" else badgeCount.toString(),
-                    color = SteelCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Surface(
+                    shape = CircleShape,
+                    color = AlertCoral,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 6.dp, y = (-4).dp)
+                        .size(16.dp)
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(2.dp))
-        Text(label, color = contentColor, fontSize = 10.sp,
-            fontWeight = if (selected || isAccentAction) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -940,7 +1032,7 @@ fun NotificationsScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1129,7 +1221,6 @@ private fun CommentsBottomSheet(
         }
     }
 }
-
 @Composable
 fun ProfileScreen(
     isEn: Boolean, profile: ProfileData, likedVideos: List<VideoItem>,
@@ -1149,7 +1240,7 @@ fun ProfileScreen(
         if (uri != null) avatarUriInput = uri.toString()
     }
     LazyColumn(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = GraphiteSurface,
                 border = BorderStroke(1.dp, SubtleHairline), modifier = Modifier.fillMaxWidth()) {
@@ -1337,7 +1428,7 @@ fun SettingsScreen(
     val languages = listOf("Русский", "English")
     val regions = listOf("RU", "DE", "US")
     LazyColumn(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = GraphiteSurface,
                 border = BorderStroke(1.dp, SubtleHairline), modifier = Modifier.fillMaxWidth()) {
@@ -1453,6 +1544,7 @@ private fun StatPillCard(value: String, label: String, modifier: Modifier = Modi
         }
     }
 }
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun VideoPageItem(
