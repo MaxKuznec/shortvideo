@@ -41,17 +41,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VolumeOff
@@ -72,11 +69,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +83,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
@@ -111,7 +105,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -129,53 +122,17 @@ enum class AppScreen { FEED, NOTIFICATIONS, MESSAGES, PROFILE, SETTINGS, CHAT }
 enum class FeedTab { FOR_YOU, FOLLOWING }
 
 enum class AvatarAnimStyle(val titleRu: String, val titleEn: String) {
-    PULSE("Пульс", "Pulse"),
-    ORBIT("Орбита", "Orbit"),
-    WAVE("Волна", "Wave");
+    PULSE("Пульс", "Pulse"), ORBIT("Орбита", "Orbit"), WAVE("Волна", "Wave")
     fun label(isEn: Boolean): String = if (isEn) titleEn else titleRu
 }
 
-data class PlayerErrorDetails(
-    val codeName: String, val code: Int, val message: String,
-    val causeInfo: String, val sourceInfo: String
-)
-
-data class ProfileData(
-    val nickname: String, val bio: String,
-    val avatarUri: String = "",
-    val avatarStyle: AvatarAnimStyle = AvatarAnimStyle.PULSE
-)
-
-data class AppSettingsData(
-    val themeName: String = "Обсидиан",
-    val language: String = "Русский",
-    val region: String = "RU",
-    val autoPlayFeed: Boolean = true,
-    val loopVideos: Boolean = true
-)
-
+data class PlayerErrorDetails(val codeName: String, val code: Int, val message: String, val causeInfo: String, val sourceInfo: String)
+data class ProfileData(val nickname: String, val bio: String, val avatarUri: String = "", val avatarStyle: AvatarAnimStyle = AvatarAnimStyle.PULSE)
+data class AppSettingsData(val themeName: String = "Обсидиан", val language: String = "Русский", val region: String = "RU", val autoPlayFeed: Boolean = true, val loopVideos: Boolean = true)
 data class VideoComment(val id: String, val author: String, val text: String)
-
-data class AppNotificationItem(
-    val id: String, val title: String,
-    val subtitle: String, val timeLabel: String
-)
-
-data class ChatMessage(
-    val id: String,
-    val text: String,
-    val isMine: Boolean,
-    val timestamp: String
-)
-
-data class ChatContact(
-    val id: String,
-    val name: String,
-    val lastMessage: String,
-    val lastMessageTime: String,
-    val unreadCount: Int,
-    val avatarUri: String = ""
-)
+data class AppNotificationItem(val id: String, val title: String, val subtitle: String, val timeLabel: String)
+data class ChatMessage(val id: String, val text: String, val isMine: Boolean, val timestamp: String)
+data class ChatContact(val id: String, val name: String, val lastMessage: String, val lastMessageTime: String, val unreadCount: Int, val avatarUri: String = "")
 
 object ProfileStorage {
     private const val PREFS_NAME = "shortvideo_profile_prefs"
@@ -207,13 +164,10 @@ object ProfileStorage {
     }
 
     fun save(context: Context, profile: ProfileData) {
-        val cleanNick = profile.nickname.trim().let {
-            if (it.isBlank()) "@viewer" else if (it.startsWith("@")) it else "@$it"
-        }
+        val cleanNick = profile.nickname.trim().let { if (it.isBlank()) "@viewer" else if (it.startsWith("@")) it else "@$it" }
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_NICKNAME, cleanNick).putString(KEY_BIO, profile.bio.trim())
-            .putString(KEY_AVATAR_URI, profile.avatarUri.trim())
-            .putString(KEY_AVATAR_STYLE, profile.avatarStyle.name).apply()
+            .putString(KEY_AVATAR_URI, profile.avatarUri.trim()).putString(KEY_AVATAR_STYLE, profile.avatarStyle.name).apply()
     }
 
     fun loadSettings(context: Context): AppSettingsData {
@@ -222,9 +176,7 @@ object ProfileStorage {
             prefs.getString(KEY_THEME, "Обсидиан").orEmpty().ifBlank { "Обсидиан" },
             prefs.getString(KEY_LANGUAGE, "Русский").orEmpty().ifBlank { "Русский" },
             prefs.getString(KEY_REGION, "RU").orEmpty().ifBlank { "RU" },
-            prefs.getBoolean(KEY_AUTOPLAY, true),
-            prefs.getBoolean(KEY_LOOP, true)
-        )
+            prefs.getBoolean(KEY_AUTOPLAY, true), prefs.getBoolean(KEY_LOOP, true))
     }
 
     fun saveSettings(context: Context, settings: AppSettingsData) {
@@ -235,23 +187,21 @@ object ProfileStorage {
     }
 
     fun loadLikedIds(context: Context): Set<String> {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getStringSet(KEY_LIKED_IDS, emptySet())?.toSet() ?: emptySet()
+        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_LIKED_IDS, emptySet())?.toSet() ?: emptySet()
     }
 
     fun saveLikedIds(context: Context, ids: Set<String>) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putStringSet(KEY_LIKED_IDS, ids).apply()
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putStringSet(KEY_LIKED_IDS, ids).apply()
     }
 
     fun loadSubscriptions(context: Context): Set<String> {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getStringSet(KEY_SUBSCRIPTIONS, emptySet())?.toSet() ?: emptySet()
+        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_SUBSCRIPTIONS, emptySet())?.toSet() ?: emptySet()
     }
 
     fun saveSubscriptions(context: Context, subs: Set<String>) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putStringSet(KEY_SUBSCRIPTIONS, subs).apply()
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putStringSet(KEY_SUBSCRIPTIONS, subs).apply()
     }
 
     fun loadCustomVideos(context: Context): List<VideoItem> {
@@ -267,9 +217,7 @@ object ProfileStorage {
                 val description = obj.optString("description").orEmpty()
                 val videoUrl = obj.optString("videoUrl").orEmpty()
                 val likes = obj.optInt("initialLikes", 0)
-                if (id.isNotBlank() && videoUrl.isNotBlank()) {
-                    list.add(VideoItem(id, videoUrl, author, description, likes, true))
-                }
+                if (id.isNotBlank() && videoUrl.isNotBlank()) list.add(VideoItem(id, videoUrl, author, description, likes, true))
             }
             list
         } catch (_: Throwable) { emptyList() }
@@ -278,15 +226,8 @@ object ProfileStorage {
     fun saveCustomVideos(context: Context, videos: List<VideoItem>) {
         try {
             val arr = JSONArray()
-            videos.forEach { item ->
-                arr.put(JSONObject().apply {
-                    put("id", item.id); put("author", item.author)
-                    put("description", item.description); put("videoUrl", item.videoUrl)
-                    put("initialLikes", item.initialLikes)
-                })
-            }
-            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_CUSTOM_VIDEOS_JSON, arr.toString()).apply()
+            videos.forEach { item -> arr.put(JSONObject().apply { put("id", item.id); put("author", item.author); put("description", item.description); put("videoUrl", item.videoUrl); put("initialLikes", item.initialLikes) }) }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_CUSTOM_VIDEOS_JSON, arr.toString()).apply()
         } catch (_: Throwable) {}
     }
 
@@ -302,9 +243,7 @@ object ProfileStorage {
                 val title = obj.optString("title").orEmpty()
                 val subtitle = obj.optString("subtitle").orEmpty()
                 val timeLabel = obj.optString("timeLabel").orEmpty()
-                if (id.isNotBlank() && title.isNotBlank()) {
-                    list.add(AppNotificationItem(id, title, subtitle, timeLabel))
-                }
+                if (id.isNotBlank() && title.isNotBlank()) list.add(AppNotificationItem(id, title, subtitle, timeLabel))
             }
             list
         } catch (_: Throwable) { emptyList() }
@@ -313,14 +252,8 @@ object ProfileStorage {
     fun saveNotifications(context: Context, items: List<AppNotificationItem>) {
         try {
             val arr = JSONArray()
-            items.take(40).forEach { item ->
-                arr.put(JSONObject().apply {
-                    put("id", item.id); put("title", item.title)
-                    put("subtitle", item.subtitle); put("timeLabel", item.timeLabel)
-                })
-            }
-            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_NOTIFICATIONS_JSON, arr.toString()).apply()
+            items.take(40).forEach { item -> arr.put(JSONObject().apply { put("id", item.id); put("title", item.title); put("subtitle", item.subtitle); put("timeLabel", item.timeLabel) }) }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_NOTIFICATIONS_JSON, arr.toString()).apply()
         } catch (_: Throwable) {}
     }
 
@@ -340,9 +273,7 @@ object ProfileStorage {
                     val id = obj.optString("id").orEmpty()
                     val author = obj.optString("author").orEmpty().ifBlank { "@viewer" }
                     val text = obj.optString("text").orEmpty()
-                    if (id.isNotBlank() && text.isNotBlank()) {
-                        list.add(VideoComment(id, author, text))
-                    }
+                    if (id.isNotBlank() && text.isNotBlank()) list.add(VideoComment(id, author, text))
                 }
                 result[videoId] = list
             }
@@ -355,15 +286,10 @@ object ProfileStorage {
             val root = JSONObject()
             commentsByVideo.forEach { (videoId, comments) ->
                 val arr = JSONArray()
-                comments.forEach { item ->
-                    arr.put(JSONObject().apply {
-                        put("id", item.id); put("author", item.author); put("text", item.text)
-                    })
-                }
+                comments.forEach { item -> arr.put(JSONObject().apply { put("id", item.id); put("author", item.author); put("text", item.text) }) }
                 root.put(videoId, arr)
             }
-            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_COMMENTS_JSON, root.toString()).apply()
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_COMMENTS_JSON, root.toString()).apply()
         } catch (_: Throwable) {}
     }
 
@@ -381,9 +307,7 @@ object ProfileStorage {
                 val lastMessageTime = obj.optString("lastMessageTime").orEmpty()
                 val unreadCount = obj.optInt("unreadCount", 0)
                 val avatarUri = obj.optString("avatarUri").orEmpty()
-                if (id.isNotBlank() && name.isNotBlank()) {
-                    list.add(ChatContact(id, name, lastMessage, lastMessageTime, unreadCount, avatarUri))
-                }
+                if (id.isNotBlank() && name.isNotBlank()) list.add(ChatContact(id, name, lastMessage, lastMessageTime, unreadCount, avatarUri))
             }
             if (list.isEmpty()) getDefaultChats() else list
         } catch (_: Throwable) { getDefaultChats() }
@@ -392,15 +316,8 @@ object ProfileStorage {
     fun saveChats(context: Context, chats: List<ChatContact>) {
         try {
             val arr = JSONArray()
-            chats.forEach { chat ->
-                arr.put(JSONObject().apply {
-                    put("id", chat.id); put("name", chat.name)
-                    put("lastMessage", chat.lastMessage); put("lastMessageTime", chat.lastMessageTime)
-                    put("unreadCount", chat.unreadCount); put("avatarUri", chat.avatarUri)
-                })
-            }
-            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_CHATS_JSON, arr.toString()).apply()
+            chats.forEach { chat -> arr.put(JSONObject().apply { put("id", chat.id); put("name", chat.name); put("lastMessage", chat.lastMessage); put("lastMessageTime", chat.lastMessageTime); put("unreadCount", chat.unreadCount); put("avatarUri", chat.avatarUri) }) }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_CHATS_JSON, arr.toString()).apply()
         } catch (_: Throwable) {}
     }
 
@@ -417,9 +334,7 @@ object ProfileStorage {
                 val text = obj.optString("text").orEmpty()
                 val isMine = obj.optBoolean("isMine", false)
                 val timestamp = obj.optString("timestamp").orEmpty()
-                if (id.isNotBlank() && text.isNotBlank()) {
-                    list.add(ChatMessage(id, text, isMine, timestamp))
-                }
+                if (id.isNotBlank() && text.isNotBlank()) list.add(ChatMessage(id, text, isMine, timestamp))
             }
             list
         } catch (_: Throwable) { emptyList() }
@@ -431,12 +346,7 @@ object ProfileStorage {
             val raw = prefs.getString(KEY_MESSAGES_JSON, null)
             val root = if (raw != null) JSONObject(raw) else JSONObject()
             val arr = JSONArray()
-            messages.forEach { msg ->
-                arr.put(JSONObject().apply {
-                    put("id", msg.id); put("text", msg.text)
-                    put("isMine", msg.isMine); put("timestamp", msg.timestamp)
-                })
-            }
+            messages.forEach { msg -> arr.put(JSONObject().apply { put("id", msg.id); put("text", msg.text); put("isMine", msg.isMine); put("timestamp", msg.timestamp) }) }
             root.put(chatId, arr)
             prefs.edit().putString(KEY_MESSAGES_JSON, root.toString()).apply()
         } catch (_: Throwable) {}
@@ -457,9 +367,7 @@ private object LocalVideoCache {
     private const val MAX_CACHE_BYTES: Long = 64L * 1024L * 1024L
     private const val PREFS_NAME = "shortvideo_cache_prefs"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
-
-    @Volatile
-    private var simpleCache: SimpleCache? = null
+    @Volatile private var simpleCache: SimpleCache? = null
 
     fun clearStaleCacheIfAppUpdated(context: Context) {
         try {
@@ -467,20 +375,13 @@ private object LocalVideoCache {
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentVersion = BuildConfig.VERSION_CODE
             val savedVersion = prefs.getInt(KEY_LAST_VERSION_CODE, -1)
-            if (savedVersion != -1 && savedVersion != currentVersion) {
-                clearCacheNow(appContext)
-            }
+            if (savedVersion != -1 && savedVersion != currentVersion) clearCacheNow(appContext)
             prefs.edit().putInt(KEY_LAST_VERSION_CODE, currentVersion).apply()
         } catch (_: Throwable) {}
     }
 
     fun clearCacheNow(context: Context) {
-        try {
-            simpleCache?.release()
-            simpleCache = null
-            val cacheDir = File(context.applicationContext.cacheDir, "exo_video_cache")
-            cacheDir.deleteRecursively()
-        } catch (_: Throwable) {}
+        try { simpleCache?.release(); simpleCache = null; File(context.applicationContext.cacheDir, "exo_video_cache").deleteRecursively() } catch (_: Throwable) {}
     }
 
     fun getCache(context: Context): SimpleCache? {
@@ -490,9 +391,7 @@ private object LocalVideoCache {
                     val appContext = context.applicationContext
                     val cacheDir = File(appContext.cacheDir, "exo_video_cache")
                     if (!cacheDir.exists()) cacheDir.mkdirs()
-                    val databaseProvider = StandaloneDatabaseProvider(appContext)
-                    val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES)
-                    SimpleCache(cacheDir, evictor, databaseProvider).also { simpleCache = it }
+                    SimpleCache(cacheDir, LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES), StandaloneDatabaseProvider(appContext)).also { simpleCache = it }
                 }
             }
         } catch (_: Throwable) { null }
@@ -500,16 +399,10 @@ private object LocalVideoCache {
 
     fun buildHttpCacheDataSourceFactory(context: Context): DefaultDataSource.Factory {
         val appContext = context.applicationContext
-        val upstreamFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("ShortVideoAndroid/1.0")
-            .setAllowCrossProtocolRedirects(true)
+        val upstreamFactory = DefaultHttpDataSource.Factory().setUserAgent("ShortVideoAndroid/1.0").setAllowCrossProtocolRedirects(true)
         val cache = getCache(appContext)
         return if (cache != null) {
-            val cacheFactory = CacheDataSource.Factory()
-                .setCache(cache)
-                .setUpstreamDataSourceFactory(upstreamFactory)
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-            DefaultDataSource.Factory(appContext, cacheFactory)
+            DefaultDataSource.Factory(appContext, CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstreamFactory).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR))
         } else {
             DefaultDataSource.Factory(appContext, upstreamFactory)
         }
@@ -518,74 +411,40 @@ private object LocalVideoCache {
 
 private object AppPermissionsHelper {
     fun requiredPermissions(): List<String> {
-        val permissions = mutableListOf(
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.READ_CONTACTS
-        )
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
-            permissions.add(Manifest.permission.READ_MEDIA_VIDEO)
-            permissions.add(Manifest.permission.READ_MEDIA_IMAGES)
-        } else {
-            permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
+            permissions.add(Manifest.permission.READ_MEDIA_AUDIO); permissions.add(Manifest.permission.READ_MEDIA_VIDEO); permissions.add(Manifest.permission.READ_MEDIA_IMAGES)
+        } else { permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE) }
         return permissions
     }
-
-    fun missingPermissions(context: Context): List<String> {
-        return requiredPermissions().filter { permission ->
-            ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
-        }
-    }
+    fun missingPermissions(context: Context): List<String> = requiredPermissions().filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
 }
 
 private fun loadBitmapFromUri(context: Context, uriString: String): Bitmap? {
     if (uriString.isBlank()) return null
-    return try {
-        val uri = Uri.parse(uriString)
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
-        }
-    } catch (_: Throwable) { null }
+    return try { Uri.parse(uriString).let { context.contentResolver.openInputStream(it)?.use { stream -> BitmapFactory.decodeStream(stream) } } } catch (_: Throwable) { null }
 }
 
-private fun currentTimeString(): String {
-    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-}
+private fun currentTimeString(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
-private suspend fun isVideoFrameLight(context: Context, videoUrl: String): Boolean =
-    withContext(Dispatchers.IO) {
-        val retriever = MediaMetadataRetriever()
-        try {
-            if (videoUrl.startsWith("content://") || videoUrl.startsWith("file://")) {
-                retriever.setDataSource(context, Uri.parse(videoUrl))
-            } else {
-                retriever.setDataSource(videoUrl, HashMap<String, String>().apply {
-                    put("User-Agent", "ShortVideoAndroid/1.0")
-                })
-            }
-            val frame: Bitmap? = retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: retriever.frameAtTime
-            if (frame == null) return@withContext false
-            val scaled = Bitmap.createScaledBitmap(frame, 16, 16, true)
-            var luminanceSum = 0.0
-            val pixelCount = scaled.width * scaled.height
-            for (y in 0 until scaled.height) {
-                for (x in 0 until scaled.width) {
-                    val pixel = scaled.getPixel(x, y)
-                    val r = android.graphics.Color.red(pixel) / 255.0
-                    val g = android.graphics.Color.green(pixel) / 255.0
-                    val b = android.graphics.Color.blue(pixel) / 255.0
-                    luminanceSum += 0.2126 * r + 0.7152 * g + 0.0722 * b
-                }
-            }
-            if (!scaled.isRecycled) scaled.recycle()
-            if (!frame.isRecycled) frame.recycle()
-            (luminanceSum / pixelCount) > 0.62
-        } catch (_: Throwable) { false } finally {
-            try { retriever.release() } catch (_: Throwable) {}
+private suspend fun isVideoFrameLight(context: Context, videoUrl: String): Boolean = withContext(Dispatchers.IO) {
+    val retriever = MediaMetadataRetriever()
+    try {
+        if (videoUrl.startsWith("content://") || videoUrl.startsWith("file://")) retriever.setDataSource(context, Uri.parse(videoUrl))
+        else retriever.setDataSource(videoUrl, HashMap<String, String>().apply { put("User-Agent", "ShortVideoAndroid/1.0") })
+        val frame: Bitmap? = retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: retriever.frameAtTime
+        if (frame == null) return@withContext false
+        val scaled = Bitmap.createScaledBitmap(frame, 16, 16, true)
+        var luminanceSum = 0.0
+        val pixelCount = scaled.width * scaled.height
+        for (y in 0 until scaled.height) for (x in 0 until scaled.width) {
+            val pixel = scaled.getPixel(x, y)
+            luminanceSum += 0.2126 * (android.graphics.Color.red(pixel) / 255.0) + 0.7152 * (android.graphics.Color.green(pixel) / 255.0) + 0.0722 * (android.graphics.Color.blue(pixel) / 255.0)
         }
-    }
+        if (!scaled.isRecycled) scaled.recycle(); if (!frame.isRecycled) frame.recycle()
+        (luminanceSum / pixelCount) > 0.62
+    } catch (_: Throwable) { false } finally { try { retriever.release() } catch (_: Throwable) {} }
+}
 
 class MainActivity : ComponentActivity() {
     @androidx.annotation.OptIn(UnstableApi::class)
@@ -596,16 +455,8 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { false }
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    background = ObsidianBg, surface = GraphiteSurface,
-                    onBackground = TextPrimary, onSurface = TextPrimary,
-                    primary = SteelCyan, onPrimary = Color.Black
-                )
-            ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = ObsidianBg) {
-                    MainAppContainer(baseVideos = SampleVideos.list)
-                }
+            MaterialTheme(colorScheme = darkColorScheme(background = ObsidianBg, surface = GraphiteSurface, onBackground = TextPrimary, onSurface = TextPrimary, primary = SteelCyan, onPrimary = Color.Black)) {
+                Surface(modifier = Modifier.fillMaxSize(), color = ObsidianBg) { MainAppContainer(baseVideos = SampleVideos.list) }
             }
         }
     }
@@ -615,22 +466,12 @@ class MainActivity : ComponentActivity() {
 fun MainAppContainer(baseVideos: List<VideoItem>) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-
     var customVideos by remember { mutableStateOf(ProfileStorage.loadCustomVideos(context)) }
     val allVideos = remember(customVideos, baseVideos) { customVideos + baseVideos }
     var currentTab by remember { mutableStateOf(FeedTab.FOR_YOU) }
     var subscriptions by remember { mutableStateOf(ProfileStorage.loadSubscriptions(context)) }
-
-    val videos = remember(allVideos, subscriptions, currentTab) {
-        if (currentTab == FeedTab.FOLLOWING) {
-            allVideos.filter { subscriptions.contains(it.author) }
-        } else {
-            allVideos
-        }
-    }
-
+    val videos = remember(allVideos, subscriptions, currentTab) { if (currentTab == FeedTab.FOLLOWING) allVideos.filter { subscriptions.contains(it.author) } else allVideos }
     val pagerState = rememberPagerState(pageCount = { videos.size })
-
     var currentScreen by remember { mutableStateOf(AppScreen.FEED) }
     var isCommentsOpen by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
@@ -639,27 +480,17 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
     var notifications by remember { mutableStateOf(ProfileStorage.loadNotifications(context)) }
     var profile by remember { mutableStateOf(ProfileStorage.load(context)) }
     var settings by remember { mutableStateOf(ProfileStorage.loadSettings(context)) }
-    var missingPermissionsCount by remember {
-        mutableIntStateOf(AppPermissionsHelper.missingPermissions(context).size)
-    }
+    var missingPermissionsCount by remember { mutableIntStateOf(AppPermissionsHelper.missingPermissions(context).size) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var chats by remember { mutableStateOf(ProfileStorage.loadChats(context)) }
     var currentChatId by remember { mutableStateOf<String?>(null) }
     var chatMessages by remember { mutableStateOf<Map<String, List<ChatMessage>>>(emptyMap()) }
-
     val isEn = settings.language == "English"
-    val likedVideos = remember(allVideos, likedVideoIds) {
-        allVideos.filter { likedVideoIds.contains(it.id) }
-    }
+    val likedVideos = remember(allVideos, likedVideoIds) { allVideos.filter { likedVideoIds.contains(it.id) } }
 
     val pushNotification: (String, String) -> Unit = { title, subtitle ->
-        val newNotice = AppNotificationItem(
-            id = "notice_${System.currentTimeMillis()}_${notifications.size}",
-            title = title, subtitle = subtitle, timeLabel = currentTimeString()
-        )
-        val updated = listOf(newNotice) + notifications
-        notifications = updated
-        ProfileStorage.saveNotifications(context, updated)
+        val newNotice = AppNotificationItem(id = "notice_${System.currentTimeMillis()}_${notifications.size}", title = title, subtitle = subtitle, timeLabel = currentTimeString())
+        val updated = listOf(newNotice) + notifications; notifications = updated; ProfileStorage.saveNotifications(context, updated)
     }
 
     val currentVideo = videos.getOrNull(pagerState.currentPage)
@@ -667,843 +498,216 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
     val isCurrentLiked = currentVideoId != null && likedVideoIds.contains(currentVideoId)
     val currentComments = currentVideoId?.let { commentsByVideo[it].orEmpty() }.orEmpty()
 
-    val videoUploadLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
+    val videoUploadLauncher = rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Throwable) {}
-
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
             val authorName = profile.nickname.ifBlank { "@viewer" }
-            val newVideo = VideoItem(
-                id = "local_${System.currentTimeMillis()}",
-                author = authorName,
-                description = if (isEn) "Uploaded from device" else "Загружено с устройства",
-                videoUrl = uri.toString(),
-                initialLikes = 0,
-                isLocal = true
-            )
-            val updatedCustom = listOf(newVideo) + customVideos
-            customVideos = updatedCustom
-            ProfileStorage.saveCustomVideos(context, updatedCustom)
-
-            currentScreen = AppScreen.FEED
-            currentTab = FeedTab.FOR_YOU
+            val newVideo = VideoItem(id = "local_${System.currentTimeMillis()}", author = authorName, description = if (isEn) "Uploaded from device" else "Загружено с устройства", videoUrl = uri.toString(), initialLikes = 0, isLocal = true)
+            val updatedCustom = listOf(newVideo) + customVideos; customVideos = updatedCustom; ProfileStorage.saveCustomVideos(context, updatedCustom)
+            currentScreen = AppScreen.FEED; currentTab = FeedTab.FOR_YOU
             statusText = if (isEn) "Video added to feed" else "Видео добавлено в ленту"
-            pushNotification(
-                if (isEn) "Video uploaded" else "Видео загружено",
-                if (isEn) "$authorName added a video to the feed" else "$authorName добавил(а) ролик в ленту"
-            )
+            pushNotification(if (isEn) "Video uploaded" else "Видео загружено", if (isEn) "$authorName added a video to the feed" else "$authorName добавил(а) ролик в ленту")
             coroutineScope.launch { pagerState.scrollToPage(0) }
         }
     }
 
-    val permissionsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val stillMissing = AppPermissionsHelper.missingPermissions(context)
-        missingPermissionsCount = stillMissing.size
+    val permissionsLauncher = rememberLauncherForActivityResult(contract = ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        val stillMissing = AppPermissionsHelper.missingPermissions(context); missingPermissionsCount = stillMissing.size
         val grantedNow = results.count { it.value }
-        statusText = if (stillMissing.isEmpty()) {
-            if (isEn) "Permissions granted" else "Разрешения выданы"
-        } else {
-            if (isEn) "Granted: $grantedNow of ${results.size}" else "Выдано разрешений: $grantedNow из ${results.size}"
-        }
+        statusText = if (stillMissing.isEmpty()) { if (isEn) "Permissions granted" else "Разрешения выданы" } else { if (isEn) "Granted: $grantedNow of ${results.size}" else "Выдано разрешений: $grantedNow из ${results.size}" }
     }
 
-    LaunchedEffect(Unit) {
-        val pending = AppPermissionsHelper.missingPermissions(context)
-        if (pending.isNotEmpty()) permissionsLauncher.launch(pending.toTypedArray())
-    }
-
-    LaunchedEffect(statusText) {
-        if (statusText != null) { delay(2500L); statusText = null }
-    }
+    LaunchedEffect(Unit) { val pending = AppPermissionsHelper.missingPermissions(context); if (pending.isNotEmpty()) permissionsLauncher.launch(pending.toTypedArray()) }
+    LaunchedEffect(statusText) { if (statusText != null) { delay(2500L); statusText = null } }
 
     val toggleCurrentLike: () -> Unit = {
         if (currentVideoId != null && currentVideo != null) {
             val updated = if (isCurrentLiked) likedVideoIds - currentVideoId else likedVideoIds + currentVideoId
-            likedVideoIds = updated
-            ProfileStorage.saveLikedIds(context, updated)
-            if (!isCurrentLiked) {
-                pushNotification(
-                    if (isEn) "New like" else "Новый лайк",
-                    if (isEn) "You liked ${currentVideo.author}" else "Вы оценили ролик ${currentVideo.author}"
-                )
-            }
+            likedVideoIds = updated; ProfileStorage.saveLikedIds(context, updated)
+            if (!isCurrentLiked) pushNotification(if (isEn) "New like" else "Новый лайк", if (isEn) "You liked ${currentVideo.author}" else "Вы оценили ролик ${currentVideo.author}")
         }
     }
 
     val toggleSubscription: (String) -> Unit = { author ->
         val updated = if (subscriptions.contains(author)) subscriptions - author else subscriptions + author
-        subscriptions = updated
-        ProfileStorage.saveSubscriptions(context, updated)
-        statusText = if (subscriptions.contains(author)) {
-            if (isEn) "Subscribed to $author" else "Подписка на $author"
-        } else {
-            if (isEn) "Unsubscribed from $author" else "Отписка от $author"
-        }
+        subscriptions = updated; ProfileStorage.saveSubscriptions(context, updated)
+        statusText = if (subscriptions.contains(author)) { if (isEn) "Subscribed to $author" else "Подписка на $author" } else { if (isEn) "Unsubscribed from $author" else "Отписка от $author" }
     }
 
     val addCommentToCurrent: (String) -> Unit = { rawText ->
         val cleanText = rawText.trim()
         if (currentVideoId != null && currentVideo != null && cleanText.isNotEmpty()) {
-            val newItem = VideoComment(
-                id = "${currentVideoId}_${System.currentTimeMillis()}",
-                author = profile.nickname.ifBlank { "@viewer" },
-                text = cleanText
-            )
+            val newItem = VideoComment(id = "${currentVideoId}_${System.currentTimeMillis()}", author = profile.nickname.ifBlank { "@viewer" }, text = cleanText)
             val updatedList = commentsByVideo[currentVideoId].orEmpty() + newItem
             val updatedMap = commentsByVideo.toMutableMap().apply { put(currentVideoId, updatedList) }
-            commentsByVideo = updatedMap
-            ProfileStorage.saveComments(context, updatedMap)
-            pushNotification(
-                if (isEn) "Comment posted" else "Комментарий добавлен",
-                "${currentVideo.author}: $cleanText"
-            )
+            commentsByVideo = updatedMap; ProfileStorage.saveComments(context, updatedMap)
+            pushNotification(if (isEn) "Comment posted" else "Комментарий добавлен", "${currentVideo.author}: $cleanText")
         }
     }
 
     val openChat: (String) -> Unit = { chatId ->
-        currentChatId = chatId
-        currentScreen = AppScreen.CHAT
-        val msgs = ProfileStorage.loadMessages(context, chatId)
-        chatMessages = chatMessages + (chatId to msgs)
+        currentChatId = chatId; currentScreen = AppScreen.CHAT
+        val msgs = ProfileStorage.loadMessages(context, chatId); chatMessages = chatMessages + (chatId to msgs)
         val chatIndex = chats.indexOfFirst { it.id == chatId }
-        if (chatIndex >= 0) {
-            val updatedChats = chats.toMutableList()
-            updatedChats[chatIndex] = chats[chatIndex].copy(unreadCount = 0)
-            chats = updatedChats
-            ProfileStorage.saveChats(context, updatedChats)
-        }
+        if (chatIndex >= 0) { val updatedChats = chats.toMutableList(); updatedChats[chatIndex] = chats[chatIndex].copy(unreadCount = 0); chats = updatedChats; ProfileStorage.saveChats(context, updatedChats) }
     }
 
     val sendMessage: (String, String) -> Unit = { chatId, text ->
         val cleanText = text.trim()
-        if (cleanText.isEmpty()) return@sendMessage
-        val newMsg = ChatMessage(
-            id = "msg_${System.currentTimeMillis()}",
-            text = cleanText,
-            isMine = true,
-            timestamp = currentTimeString()
-        )
+        if (cleanText.isEmpty()) return@Unit
+        val newMsg = ChatMessage(id = "msg_${System.currentTimeMillis()}", text = cleanText, isMine = true, timestamp = currentTimeString())
         val currentMsgs = chatMessages[chatId].orEmpty()
         val updatedMsgs = currentMsgs + newMsg
         chatMessages = chatMessages + (chatId to updatedMsgs)
         ProfileStorage.saveMessages(context, chatId, updatedMsgs)
-
         val chatIndex = chats.indexOfFirst { it.id == chatId }
-        if (chatIndex >= 0) {
-            val updatedChats = chats.toMutableList()
-            updatedChats[chatIndex] = chats[chatIndex].copy(
-                lastMessage = cleanText,
-                lastMessageTime = currentTimeString()
-            )
-            chats = updatedChats
-            ProfileStorage.saveChats(context, updatedChats)
-        }
-
+        if (chatIndex >= 0) { val updatedChats = chats.toMutableList(); updatedChats[chatIndex] = chats[chatIndex].copy(lastMessage = cleanText, lastMessageTime = currentTimeString()); chats = updatedChats; ProfileStorage.saveChats(context, updatedChats) }
         coroutineScope.launch {
             delay(800)
-            val replyMsg = ChatMessage(
-                id = "msg_reply_${System.currentTimeMillis()}",
-                text = "👍",
-                isMine = false,
-                timestamp = currentTimeString()
-            )
+            val replyMsg = ChatMessage(id = "msg_reply_${System.currentTimeMillis()}", text = "👍", isMine = false, timestamp = currentTimeString())
             val afterReply = updatedMsgs + replyMsg
             chatMessages = chatMessages + (chatId to afterReply)
             ProfileStorage.saveMessages(context, chatId, afterReply)
-
             val chatIdx = chats.indexOfFirst { it.id == chatId }
-            if (chatIdx >= 0) {
-                val finalChats = chats.toMutableList()
-                finalChats[chatIdx] = chats[chatIdx].copy(
-                    lastMessage = "👍",
-                    lastMessageTime = currentTimeString()
-                )
-                chats = finalChats
-                ProfileStorage.saveChats(context, finalChats)
-            }
+            if (chatIdx >= 0) { val finalChats = chats.toMutableList(); finalChats[chatIdx] = chats[chatIdx].copy(lastMessage = "👍", lastMessageTime = currentTimeString()); chats = finalChats; ProfileStorage.saveChats(context, finalChats) }
         }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
         when (currentScreen) {
-            AppScreen.CHAT -> {
-                currentChatId?.let { chatId ->
-                    val chat = chats.find { it.id == chatId }
-                    if (chat != null) {
-                        ChatScreen(
-                            chat = chat,
-                            messages = chatMessages[chatId].orEmpty(),
-                            onBack = { currentScreen = AppScreen.MESSAGES },
-                            onSendMessage = { text -> sendMessage(chatId, text) }
-                        )
-                    }
-                }
-            }
-            AppScreen.NOTIFICATIONS -> {
-                NotificationsScreen(
-                    isEn = isEn, notifications = notifications,
-                    onBackToFeed = { currentScreen = AppScreen.FEED },
-                    onClearAll = {
-                        notifications = emptyList()
-                        ProfileStorage.saveNotifications(context, emptyList())
-                        statusText = if (isEn) "Notifications cleared" else "Оповещения очищены"
-                    }
-                )
-            }
-            AppScreen.MESSAGES -> {
-                MessagesScreen(
-                    isEn = isEn,
-                    chats = chats,
-                    onBackToFeed = { currentScreen = AppScreen.FEED },
-                    onOpenChat = { openChat(it) }
-                )
-            }
-            AppScreen.PROFILE -> {
-                ProfileScreen(
-                    isEn = isEn, profile = profile, likedVideos = likedVideos,
-                    totalVideosCount = allVideos.size, missingPermissionsCount = missingPermissionsCount,
-                    subscriptions = subscriptions,
-                    onBackToFeed = { currentScreen = AppScreen.FEED },
-                    onOpenSettings = { currentScreen = AppScreen.SETTINGS },
-                    onSaveProfile = { updated ->
-                        ProfileStorage.save(context, updated)
-                        profile = ProfileStorage.load(context)
-                        statusText = if (isEn) "Profile saved" else "Профиль сохранён"
-                    },
-                    onOpenLikedVideo = { videoId ->
-                        val targetIndex = allVideos.indexOfFirst { it.id == videoId }
-                        if (targetIndex >= 0) {
-                            currentScreen = AppScreen.FEED
-                            currentTab = FeedTab.FOR_YOU
-                            coroutineScope.launch { pagerState.scrollToPage(targetIndex) }
-                        }
-                    },
-                    onRemoveLikedVideo = { videoId ->
-                        val updated = likedVideoIds - videoId
-                        likedVideoIds = updated
-                        ProfileStorage.saveLikedIds(context, updated)
-                    },
-                    onToggleSubscription = toggleSubscription,
-                    onRequestPermissions = {
-                        val pending = AppPermissionsHelper.missingPermissions(context)
-                        if (pending.isNotEmpty()) permissionsLauncher.launch(pending.toTypedArray())
-                        else statusText = if (isEn) "All permissions granted" else "Все разрешения уже выданы"
-                    },
-                    onClearCache = {
-                        LocalVideoCache.clearCacheNow(context)
-                        statusText = if (isEn) "Video cache cleared" else "Кэш видео очищен"
-                    }
-                )
-            }
-            AppScreen.SETTINGS -> {
-                SettingsScreen(
-                    isEn = isEn, settings = settings,
-                    onBackToProfile = { currentScreen = AppScreen.PROFILE },
-                    onBackToFeed = { currentScreen = AppScreen.FEED },
-                    onUpdateSettings = { updated ->
-                        ProfileStorage.saveSettings(context, updated)
-                        settings = updated
-                        statusText = if (updated.language == "English") "Settings saved" else "Настройки сохранены"
-                    },
-                    onClearCache = {
-                        LocalVideoCache.clearCacheNow(context)
-                        statusText = if (isEn) "Video cache cleared" else "Кэш видео очищен"
-                    }
-                )
-            }
+            AppScreen.CHAT -> { currentChatId?.let { chatId -> val chat = chats.find { it.id == chatId }; if (chat != null) ChatScreen(chat = chat, messages = chatMessages[chatId].orEmpty(), onBack = { currentScreen = AppScreen.MESSAGES }, onSendMessage = { t -> sendMessage(chatId, t) }) } }
+            AppScreen.NOTIFICATIONS -> NotificationsScreen(isEn = isEn, notifications = notifications, onBackToFeed = { currentScreen = AppScreen.FEED }, onClearAll = { notifications = emptyList(); ProfileStorage.saveNotifications(context, emptyList()); statusText = if (isEn) "Notifications cleared" else "Оповещения очищены" })
+            AppScreen.MESSAGES -> MessagesScreen(isEn = isEn, chats = chats, onBackToFeed = { currentScreen = AppScreen.FEED }, onOpenChat = { openChat(it) })
+            AppScreen.PROFILE -> ProfileScreen(isEn = isEn, profile = profile, likedVideos = likedVideos, totalVideosCount = allVideos.size, missingPermissionsCount = missingPermissionsCount, subscriptions = subscriptions, onBackToFeed = { currentScreen = AppScreen.FEED }, onOpenSettings = { currentScreen = AppScreen.SETTINGS }, onSaveProfile = { updated -> ProfileStorage.save(context, updated); profile = ProfileStorage.load(context); statusText = if (isEn) "Profile saved" else "Профиль сохранён" }, onOpenLikedVideo = { videoId -> val targetIndex = allVideos.indexOfFirst { it.id == videoId }; if (targetIndex >= 0) { currentScreen = AppScreen.FEED; currentTab = FeedTab.FOR_YOU; coroutineScope.launch { pagerState.scrollToPage(targetIndex) } } }, onRemoveLikedVideo = { videoId -> val updated = likedVideoIds - videoId; likedVideoIds = updated; ProfileStorage.saveLikedIds(context, updated) }, onToggleSubscription = toggleSubscription, onRequestPermissions = { val pending = AppPermissionsHelper.missingPermissions(context); if (pending.isNotEmpty()) permissionsLauncher.launch(pending.toTypedArray()) else statusText = if (isEn) "All permissions granted" else "Все разрешения уже выданы" }, onClearCache = { LocalVideoCache.clearCacheNow(context); statusText = if (isEn) "Video cache cleared" else "Кэш видео очищен" })
+            AppScreen.SETTINGS -> SettingsScreen(isEn = isEn, settings = settings, onBackToProfile = { currentScreen = AppScreen.PROFILE }, onBackToFeed = { currentScreen = AppScreen.FEED }, onUpdateSettings = { updated -> ProfileStorage.saveSettings(context, updated); settings = updated; statusText = if (updated.language == "English") "Settings saved" else "Настройки сохранены" }, onClearCache = { LocalVideoCache.clearCacheNow(context); statusText = if (isEn) "Video cache cleared" else "Кэш видео очищен" })
             AppScreen.FEED -> {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    FeedTabSelector(
-                        currentTab = currentTab,
-                        isEn = isEn,
-                        onTabChange = { tab ->
-                            currentTab = tab
-                            if (videos.isNotEmpty()) {
-                                coroutineScope.launch { pagerState.scrollToPage(0) }
-                            }
-                        }
-                    )
-                    if (videos.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (isEn) "No videos in subscriptions yet" else "В подписках пока нет видео",
-                                color = TextSecondary,
-                                fontSize = 14.sp
-                            )
-                        }
-                    } else {
-                        VerticalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize(),
-                            beyondBoundsPageCount = 1
-                        ) { pageIndex ->
+                    FeedTabSelector(currentTab = currentTab, isEn = isEn, onTabChange = { tab -> currentTab = tab; if (videos.isNotEmpty()) coroutineScope.launch { pagerState.scrollToPage(0) } })
+                    if (videos.isEmpty()) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text = if (isEn) "No videos in subscriptions yet" else "В подписках пока нет видео", color = TextSecondary, fontSize = 14.sp) } }
+                    else {
+                        VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondBoundsPageCount = 1) { pageIndex ->
                             val video = videos[pageIndex]
-                            val isCurrentPage = pagerState.currentPage == pageIndex &&
-                                currentScreen == AppScreen.FEED && !isCommentsOpen
+                            val isCurrentPage = pagerState.currentPage == pageIndex && currentScreen == AppScreen.FEED && !isCommentsOpen
                             val isLiked = likedVideoIds.contains(video.id)
                             val displayLikes = video.initialLikes + if (isLiked) 1 else 0
                             val commentsCount = commentsByVideo[video.id].orEmpty().size
                             val isSubscribed = subscriptions.contains(video.author)
-
-                            VideoPageItem(
-                                video = video, isEn = isEn, pageIndex = pageIndex, totalCount = videos.size,
-                                isActive = isCurrentPage, isMuted = isMuted,
-                                autoPlay = settings.autoPlayFeed, loopVideo = settings.loopVideos,
-                                isLiked = isLiked, displayLikes = displayLikes, commentsCount = commentsCount,
-                                isSubscribed = isSubscribed,
-                                onToggleLike = toggleCurrentLike,
-                                onOpenComments = { isCommentsOpen = true },
-                                onToggleMute = { isMuted = !isMuted },
-                                onToggleSubscription = { toggleSubscription(video.author) }
-                            )
+                            VideoPageItem(video = video, isEn = isEn, pageIndex = pageIndex, totalCount = videos.size, isActive = isCurrentPage, isMuted = isMuted, autoPlay = settings.autoPlayFeed, loopVideo = settings.loopVideos, isLiked = isLiked, displayLikes = displayLikes, commentsCount = commentsCount, isSubscribed = isSubscribed, onToggleLike = toggleCurrentLike, onOpenComments = { isCommentsOpen = true }, onToggleMute = { isMuted = !isMuted }, onToggleSubscription = { toggleSubscription(video.author) })
                         }
                     }
                 }
             }
         }
-
-        if (isCommentsOpen && currentScreen == AppScreen.FEED && currentVideo != null) {
-            CommentsBottomSheet(
-                isEn = isEn, video = currentVideo, comments = currentComments,
-                onDismiss = { isCommentsOpen = false }, onSendComment = addCommentToCurrent
-            )
-        }
-
-        if (currentScreen != AppScreen.CHAT) {
-            TikTokBottomBar(
-                currentScreen = currentScreen,
-                isEn = isEn,
-                unreadNotificationsCount = notifications.size,
-                unreadMessagesCount = chats.sumOf { it.unreadCount },
-                onSelectFeed = { currentScreen = AppScreen.FEED },
-                onSelectMessages = { currentScreen = AppScreen.MESSAGES },
-                onUploadVideo = { videoUploadLauncher.launch("video/*") },
-                onSelectNotifications = { currentScreen = AppScreen.NOTIFICATIONS },
-                onSelectProfile = { currentScreen = AppScreen.PROFILE }
-            )
-        }
-
-        if (statusText != null) {
-            Surface(
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                    .padding(top = 60.dp, start = 24.dp, end = 24.dp),
-                color = GraphiteElevated, contentColor = TextPrimary,
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Text(
-                    text = statusText.orEmpty(), fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                )
-            }
-        }
+        if (isCommentsOpen && currentScreen == AppScreen.FEED && currentVideo != null) CommentsBottomSheet(isEn = isEn, video = currentVideo, comments = currentComments, onDismiss = { isCommentsOpen = false }, onSendComment = addCommentToCurrent)
+        if (currentScreen != AppScreen.CHAT) TikTokBottomBar(currentScreen = currentScreen, isEn = isEn, unreadNotificationsCount = notifications.size, unreadMessagesCount = chats.sumOf { it.unreadCount }, onSelectFeed = { currentScreen = AppScreen.FEED }, onSelectMessages = { currentScreen = AppScreen.MESSAGES }, onUploadVideo = { videoUploadLauncher.launch("video/*") }, onSelectNotifications = { currentScreen = AppScreen.NOTIFICATIONS }, onSelectProfile = { currentScreen = AppScreen.PROFILE })
+        if (statusText != null) Surface(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 60.dp, start = 24.dp, end = 24.dp), color = GraphiteElevated, contentColor = TextPrimary, shape = RoundedCornerShape(20.dp)) { Text(text = statusText.orEmpty(), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
     }
 }
 
 @Composable
-private fun FeedTabSelector(
-    currentTab: FeedTab,
-    isEn: Boolean,
-    onTabChange: (FeedTab) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(top = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FeedTabText(
-            text = if (isEn) "Following" else "Подписки",
-            isSelected = currentTab == FeedTab.FOLLOWING,
-            onClick = { onTabChange(FeedTab.FOLLOWING) }
-        )
+private fun FeedTabSelector(currentTab: FeedTab, isEn: Boolean, onTabChange: (FeedTab) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        FeedTabText(text = if (isEn) "Following" else "Подписки", isSelected = currentTab == FeedTab.FOLLOWING, onClick = { onTabChange(FeedTab.FOLLOWING) })
         Spacer(modifier = Modifier.width(24.dp))
-        FeedTabText(
-            text = if (isEn) "For You" else "Для вас",
-            isSelected = currentTab == FeedTab.FOR_YOU,
-            onClick = { onTabChange(FeedTab.FOR_YOU) }
-        )
+        FeedTabText(text = if (isEn) "For You" else "Для вас", isSelected = currentTab == FeedTab.FOR_YOU, onClick = { onTabChange(FeedTab.FOR_YOU) })
     }
 }
 
 @Composable
-private fun FeedTabText(
-    text: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clickable { onClick() }
-            .padding(vertical = 8.dp)
-    ) {
+private fun FeedTabText(text: String, isSelected: Boolean, onClick: () -> Unit) {
+    Box(modifier = Modifier.clickable { onClick() }.padding(vertical = 8.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = text,
-                color = if (isSelected) TextPrimary else TextSecondary,
-                fontSize = 16.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-            )
-            if (isSelected) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .width(24.dp)
-                        .height(2.dp)
-                        .background(SteelCyan)
-                )
-            }
+            Text(text = text, color = if (isSelected) TextPrimary else TextSecondary, fontSize = 16.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+            if (isSelected) { Spacer(modifier = Modifier.height(4.dp)); Box(modifier = Modifier.width(24.dp).height(2.dp).background(SteelCyan)) }
         }
     }
 }
 
 @Composable
-private fun TikTokBottomBar(
-    currentScreen: AppScreen,
-    isEn: Boolean,
-    unreadNotificationsCount: Int,
-    unreadMessagesCount: Int,
-    onSelectFeed: () -> Unit,
-    onSelectMessages: () -> Unit,
-    onUploadVideo: () -> Unit,
-    onSelectNotifications: () -> Unit,
-    onSelectProfile: () -> Unit
-) {
-    Surface(
-        color = Color.Black,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .navigationBarsPadding()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            TikTokTabItem(
-                icon = Icons.Filled.SmartDisplay,
-                label = if (isEn) "Home" else "Главная",
-                selected = currentScreen == AppScreen.FEED,
-                onClick = onSelectFeed,
-                modifier = Modifier.weight(1f)
-            )
-
-            TikTokTabItem(
-                icon = Icons.Filled.ChatBubble,
-                label = if (isEn) "Messages" else "Чаты",
-                selected = currentScreen == AppScreen.MESSAGES,
-                onClick = onSelectMessages,
-                modifier = Modifier.weight(1f),
-                badgeCount = unreadMessagesCount
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onUploadVideo() },
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = SteelCyan,
-                    modifier = Modifier
-                        .width(48.dp)
-                        .height(32.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(12.dp)
-                                .height(20.dp)
-                                .background(Color.Black)
-                        )
+private fun TikTokBottomBar(currentScreen: AppScreen, isEn: Boolean, unreadNotificationsCount: Int, unreadMessagesCount: Int, onSelectFeed: () -> Unit, onSelectMessages: () -> Unit, onUploadVideo: () -> Unit, onSelectNotifications: () -> Unit, onSelectProfile: () -> Unit) {
+    Surface(color = Color.Black, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+        Row(modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+            TikTokTabItem(icon = Icons.Filled.SmartDisplay, label = if (isEn) "Home" else "Главная", selected = currentScreen == AppScreen.FEED, onClick = onSelectFeed, modifier = Modifier.weight(1f))
+            TikTokTabItem(icon = Icons.Filled.ChatBubble, label = if (isEn) "Messages" else "Чаты", selected = currentScreen == AppScreen.MESSAGES, onClick = onSelectMessages, modifier = Modifier.weight(1f), badgeCount = unreadMessagesCount)
+            Box(modifier = Modifier.weight(1f).clickable { onUploadVideo() }, contentAlignment = Alignment.Center) {
+                Surface(shape = RoundedCornerShape(8.dp), color = SteelCyan, modifier = Modifier.width(48.dp).height(32.dp)) {
+                    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.width(12.dp).height(20.dp).background(Color.Black))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(12.dp)
-                                .height(20.dp)
-                                .background(AlertCoral)
-                        )
+                        Box(modifier = Modifier.width(12.dp).height(20.dp).background(AlertCoral))
                     }
                 }
             }
-
-            TikTokTabItem(
-                icon = Icons.Filled.Notifications,
-                label = if (isEn) "Inbox" else "Входящие",
-                selected = currentScreen == AppScreen.NOTIFICATIONS,
-                onClick = onSelectNotifications,
-                modifier = Modifier.weight(1f),
-                badgeCount = unreadNotificationsCount
-            )
-
-            TikTokTabItem(
-                icon = Icons.Filled.Person,
-                label = if (isEn) "Profile" else "Профиль",
-                selected = currentScreen == AppScreen.PROFILE,
-                onClick = onSelectProfile,
-                modifier = Modifier.weight(1f)
-            )
+            TikTokTabItem(icon = Icons.Filled.Notifications, label = if (isEn) "Inbox" else "Входящие", selected = currentScreen == AppScreen.NOTIFICATIONS, onClick = onSelectNotifications, modifier = Modifier.weight(1f), badgeCount = unreadNotificationsCount)
+            TikTokTabItem(icon = Icons.Filled.Person, label = if (isEn) "Profile" else "Профиль", selected = currentScreen == AppScreen.PROFILE, onClick = onSelectProfile, modifier = Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun TikTokTabItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    badgeCount: Int = 0
-) {
+private fun TikTokTabItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, badgeCount: Int = 0) {
     val contentColor = if (selected) TextPrimary else TextSecondary
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = modifier
-            .clickable { onClick() }
-            .padding(vertical = 4.dp)
-    ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = modifier.clickable { onClick() }.padding(vertical = 4.dp)) {
         Box {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp)
-            )
-            if (badgeCount > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = AlertCoral,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 4.dp, y = (-2).dp)
-                        .size(14.dp)
-                ) {
-                    Text(
-                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                        color = TextPrimary,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
-            }
+            Icon(imageVector = icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(24.dp))
+            if (badgeCount > 0) Surface(shape = CircleShape, color = AlertCoral, modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(14.dp)) { Text(text = if (badgeCount > 99) "99+" else badgeCount.toString(), color = TextPrimary, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center)) }
         }
-        Text(
-            text = label,
-            color = contentColor,
-            fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1
-        )
+        Text(text = label, color = contentColor, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
 }
+
 @Composable
-fun MessagesScreen(
-    isEn: Boolean,
-    chats: List<ChatContact>,
-    onBackToFeed: () -> Unit,
-    onOpenChat: (String) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg)
-    ) {
-        Surface(
-            color = ObsidianBg,
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBackToFeed) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        if (isEn) "Back" else "Назад",
-                        tint = TextPrimary
-                    )
-                }
+fun MessagesScreen(isEn: Boolean, chats: List<ChatContact>, onBackToFeed: () -> Unit, onOpenChat: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
+        Surface(color = ObsidianBg, modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBackToFeed) { Icon(Icons.AutoMirrored.Filled.ArrowBack, if (isEn) "Back" else "Назад", tint = TextPrimary) }
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isEn) "Messages" else "Сообщения",
-                    color = TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(text = if (isEn) "Messages" else "Сообщения", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         }
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 56.dp)) {
+            if (chats.isEmpty()) item { Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text(text = if (isEn) "No messages yet" else "Пока нет сообщений", color = TextSecondary, fontSize = 14.sp) } }
+            else items(chats, key = { it.id }) { chat -> MessageItem(chat = chat, onClick = { onOpenChat(chat.id) }) }
+        }
+    }
+}
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 56.dp)
-        ) {
-            if (chats.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isEn) "No messages yet" else "Пока нет сообщений",
-                            color = TextSecondary,
-                            fontSize = 14.sp
-                        )
-                    }
-                }
-            } else {
-                items(chats, key = { it.id }) { chat ->
-                    MessageItem(
-                        chat = chat,
-                        onClick = { onOpenChat(chat.id) }
-                    )
-                }
+@Composable
+private fun MessageItem(chat: ChatContact, onClick: () -> Unit) {
+    Surface(color = ObsidianBg, modifier = Modifier.fillMaxWidth().clickable { onClick() }) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(modifier = Modifier.size(56.dp).clip(CircleShape).background(GraphiteElevated), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Person, contentDescription = null, tint = SteelCyan, modifier = Modifier.size(28.dp)) }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(text = chat.name, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = chat.lastMessage, color = TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(text = chat.lastMessageTime, color = TextSecondary, fontSize = 12.sp)
+                if (chat.unreadCount > 0) Surface(shape = CircleShape, color = AlertCoral, modifier = Modifier.size(20.dp)) { Text(text = if (chat.unreadCount > 99) "99+" else chat.unreadCount.toString(), color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center)) }
             }
         }
     }
 }
 
 @Composable
-private fun MessageItem(
-    chat: ChatContact,
-    onClick: () -> Unit
-) {
-    Surface(
-        color = ObsidianBg,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(GraphiteElevated),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.Person,
-                    contentDescription = null,
-                    tint = SteelCyan,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = chat.name,
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = chat.lastMessage,
-                    color = TextSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = chat.lastMessageTime,
-                    color = TextSecondary,
-                    fontSize = 12.sp
-                )
-                if (chat.unreadCount > 0) {
-                    Surface(
-                        shape = CircleShape,
-                        color = AlertCoral,
-                        modifier = Modifier.size(20.dp)
-                    ) {
-                        Text(
-                            text = if (chat.unreadCount > 99) "99+" else chat.unreadCount.toString(),
-                            color = TextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.Center)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ChatScreen(
-    chat: ChatContact,
-    messages: List<ChatMessage>,
-    onBack: () -> Unit,
-    onSendMessage: (String) -> Unit
-) {
+fun ChatScreen(chat: ChatContact, messages: List<ChatMessage>, onBack: () -> Unit, onSendMessage: (String) -> Unit) {
     var inputText by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg)
-    ) {
-        Surface(
-            color = GraphiteSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        "Back",
-                        tint = TextPrimary
-                    )
-                }
+    Column(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
+        Surface(color = GraphiteSurface, modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
                 Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(GraphiteElevated),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.Person,
-                        contentDescription = null,
-                        tint = SteelCyan,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                Box(modifier = Modifier.size(40.dp).clip(CircleShape).background(GraphiteElevated), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Person, contentDescription = null, tint = SteelCyan, modifier = Modifier.size(24.dp)) }
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = chat.name,
-                        color = TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Online",
-                        color = SteelCyan,
-                        fontSize = 12.sp
-                    )
-                }
+                Column { Text(text = chat.name, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text(text = "Online", color = SteelCyan, fontSize = 12.sp) }
             }
         }
-
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(messages, key = { it.id }) { message ->
-                ChatBubble(message = message)
-            }
-        }
-
-        Surface(
-            color = GraphiteSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    placeholder = {
-                        Text(
-                            "Message...",
-                            color = TextSecondary,
-                            fontSize = 14.sp
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(1f),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedContainerColor = GraphiteElevated,
-                        unfocusedContainerColor = GraphiteElevated,
-                        focusedBorderColor = SubtleHairline,
-                        unfocusedBorderColor = SubtleHairline
-                    )
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(if (inputText.isNotBlank()) SteelCyan else GraphiteElevated)
-                        .clickable(enabled = inputText.isNotBlank()) {
-                            onSendMessage(inputText)
-                            inputText = ""
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Send,
-                        "Send",
-                        tint = if (inputText.isNotBlank()) Color.Black else TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { items(messages, key = { it.id }) { message -> ChatBubble(message = message) } }
+        Surface(color = GraphiteSurface, modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = inputText, onValueChange = { inputText = it }, placeholder = { Text("Message...", color = TextSecondary, fontSize = 14.sp) }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedContainerColor = GraphiteElevated, unfocusedContainerColor = GraphiteElevated, focusedBorderColor = SubtleHairline, unfocusedBorderColor = SubtleHairline))
+                Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(if (inputText.isNotBlank()) SteelCyan else GraphiteElevated).clickable(enabled = inputText.isNotBlank()) { onSendMessage(inputText); inputText = "" }, contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (inputText.isNotBlank()) Color.Black else TextSecondary, modifier = Modifier.size(20.dp)) }
             }
         }
     }
@@ -1514,94 +718,33 @@ private fun ChatBubble(message: ChatMessage) {
     val alignment = if (message.isMine) Alignment.End else Alignment.Start
     val bubbleColor = if (message.isMine) SteelCyan else GraphiteElevated
     val textColor = if (message.isMine) Color.Black else TextPrimary
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = alignment
-    ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (message.isMine) 16.dp else 4.dp,
-                bottomEnd = if (message.isMine) 4.dp else 16.dp
-            ),
-            color = bubbleColor,
-            modifier = Modifier.widthIn(max = 280.dp)
-        ) {
-            Text(
-                text = message.text,
-                color = textColor,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            )
-        }
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
+        Surface(shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (message.isMine) 16.dp else 4.dp, bottomEnd = if (message.isMine) 4.dp else 16.dp), color = bubbleColor, modifier = Modifier.widthIn(max = 280.dp)) { Text(text = message.text, color = textColor, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
         Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = message.timestamp,
-            color = TextSecondary,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Text(text = message.timestamp, color = TextSecondary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
 
 @Composable
-fun NotificationsScreen(
-    isEn: Boolean, notifications: List<AppNotificationItem>,
-    onBackToFeed: () -> Unit, onClearAll: () -> Unit
-) {
+fun NotificationsScreen(isEn: Boolean, notifications: List<AppNotificationItem>, onBackToFeed: () -> Unit, onClearAll: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
         Surface(color = ObsidianBg, modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBackToFeed) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, if (isEn) "Back" else "Назад", tint = TextPrimary)
-                }
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBackToFeed) { Icon(Icons.AutoMirrored.Filled.ArrowBack, if (isEn) "Back" else "Назад", tint = TextPrimary) }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(if (isEn) "Notifications" else "Оповещения", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.weight(1f))
-                if (notifications.isNotEmpty()) {
-                    TextButton(onClick = onClearAll) {
-                        Text(if (isEn) "Clear" else "Очистить", color = TextSecondary, fontSize = 14.sp)
-                    }
-                }
+                if (notifications.isNotEmpty()) TextButton(onClick = onClearAll) { Text(if (isEn) "Clear" else "Очистить", color = TextSecondary, fontSize = 14.sp) }
             }
         }
-
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 56.dp)) {
-            if (notifications.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            if (isEn) "No notifications yet" else "Пока нет оповещений",
-                            color = TextSecondary, fontSize = 14.sp
-                        )
-                    }
-                }
-            } else {
-                items(notifications, key = { it.id }) { item ->
-                    Surface(color = ObsidianBg, modifier = Modifier.fillMaxWidth().clickable {}) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.size(44.dp).clip(CircleShape).background(GraphiteElevated),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Notifications, null, tint = SteelCyan, modifier = Modifier.size(22.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(item.subtitle, color = TextSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text(item.timeLabel, color = TextSecondary, fontSize = 12.sp)
-                        }
+            if (notifications.isEmpty()) item { Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text(if (isEn) "No notifications yet" else "Пока нет оповещений", color = TextSecondary, fontSize = 14.sp) } }
+            else items(notifications, key = { it.id }) { item ->
+                Surface(color = ObsidianBg, modifier = Modifier.fillMaxWidth().clickable {}) {
+                    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(GraphiteElevated), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Notifications, null, tint = SteelCyan, modifier = Modifier.size(22.dp)) }
+                        Column(modifier = Modifier.weight(1f)) { Text(item.title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(modifier = Modifier.height(2.dp)); Text(item.subtitle, color = TextSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        Text(item.timeLabel, color = TextSecondary, fontSize = 12.sp)
                     }
                 }
             }
@@ -1610,60 +753,32 @@ fun NotificationsScreen(
 }
 
 @Composable
-private fun AnimatedAvatarBadge(
-    avatarUri: String, style: AvatarAnimStyle, modifier: Modifier = Modifier
-) {
+private fun AnimatedAvatarBadge(avatarUri: String, style: AvatarAnimStyle, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val avatarBitmap = remember(avatarUri) { loadBitmapFromUri(context, avatarUri) }
     val infiniteTransition = rememberInfiniteTransition(label = "avatar_anim")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.94f, targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(animation = tween(1250, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
-        label = "pulse_scale")
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(animation = tween(3600, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "orbit_angle")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f, targetValue = (Math.PI * 2).toFloat(),
-        animationSpec = infiniteRepeatable(animation = tween(1600, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "wave_phase")
+    val pulseScale by infiniteTransition.animateFloat(initialValue = 0.94f, targetValue = 1.08f, animationSpec = infiniteRepeatable(animation = tween(1250, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "pulse_scale")
+    val orbitAngle by infiniteTransition.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = infiniteRepeatable(animation = tween(3600, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "orbit_angle")
+    val wavePhase by infiniteTransition.animateFloat(initialValue = 0f, targetValue = (Math.PI * 2).toFloat(), animationSpec = infiniteRepeatable(animation = tween(1600, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "wave_phase")
     Box(modifier = modifier.size(72.dp), contentAlignment = Alignment.Center) {
         when (style) {
             AvatarAnimStyle.PULSE -> Box(modifier = Modifier.size(70.dp).scale(pulseScale).clip(CircleShape).background(SteelCyan.copy(alpha = 0.22f)))
-            AvatarAnimStyle.ORBIT -> Canvas(modifier = Modifier.size(70.dp)) {
-                drawArc(color = SteelCyan, startAngle = orbitAngle, sweepAngle = 110f, useCenter = false, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
-                val rad = Math.toRadians(orbitAngle.toDouble())
-                val radius = (size.minDimension / 2f) - 2.dp.toPx()
-                val cx = size.width / 2f + (radius * cos(rad)).toFloat()
-                val cy = size.height / 2f + (radius * sin(rad)).toFloat()
-                drawCircle(color = SteelCyan, radius = 3.5.dp.toPx(), center = Offset(cx, cy))
-            }
-            AvatarAnimStyle.WAVE -> {
-                val waveScale = 0.97f + 0.06f * sin(wavePhase.toDouble()).toFloat()
-                Box(modifier = Modifier.size(68.dp).scale(waveScale).clip(CircleShape).background(SteelCyanDeep.copy(alpha = 0.28f)))
-            }
+            AvatarAnimStyle.ORBIT -> Canvas(modifier = Modifier.size(70.dp)) { drawArc(color = SteelCyan, startAngle = orbitAngle, sweepAngle = 110f, useCenter = false, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)); val rad = Math.toRadians(orbitAngle.toDouble()); val radius = (size.minDimension / 2f) - 2.dp.toPx(); drawCircle(color = SteelCyan, radius = 3.5.dp.toPx(), center = Offset(size.width / 2f + (radius * cos(rad)).toFloat(), size.height / 2f + (radius * sin(rad)).toFloat())) }
+            AvatarAnimStyle.WAVE -> { val waveScale = 0.97f + 0.06f * sin(wavePhase.toDouble()).toFloat(); Box(modifier = Modifier.size(68.dp).scale(waveScale).clip(CircleShape).background(SteelCyanDeep.copy(alpha = 0.28f))) }
         }
         val innerScale = if (style == AvatarAnimStyle.ORBIT) 1f else 0.96f + 0.04f * (pulseScale - 0.94f)
         Box(modifier = Modifier.size(58.dp).scale(innerScale).clip(CircleShape).background(GraphiteElevated), contentAlignment = Alignment.Center) {
-            if (avatarBitmap != null) {
-                Image(bitmap = avatarBitmap.asImageBitmap(), contentDescription = "Avatar", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Icon(Icons.Filled.Person, null, tint = SteelCyan, modifier = Modifier.size(30.dp).rotate(if (style == AvatarAnimStyle.WAVE) sin(wavePhase.toDouble()).toFloat() * 8f else 0f))
-            }
+            if (avatarBitmap != null) Image(bitmap = avatarBitmap.asImageBitmap(), contentDescription = "Avatar", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Icon(Icons.Filled.Person, null, tint = SteelCyan, modifier = Modifier.size(30.dp).rotate(if (style == AvatarAnimStyle.WAVE) sin(wavePhase.toDouble()).toFloat() * 8f else 0f))
         }
     }
 }
 
 @Composable
-private fun CommentsBottomSheet(
-    isEn: Boolean, video: VideoItem, comments: List<VideoComment>,
-    onDismiss: () -> Unit, onSendComment: (String) -> Unit
-) {
+private fun CommentsBottomSheet(isEn: Boolean, video: VideoItem, comments: List<VideoComment>, onDismiss: () -> Unit, onSendComment: (String) -> Unit) {
     var inputText by remember(video.id) { mutableStateOf("") }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }) {
-        Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = GraphiteSurface,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.7f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {
+        Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = GraphiteSurface, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.7f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) {
             Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(modifier = Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(SubtleHairline))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1671,35 +786,17 @@ private fun CommentsBottomSheet(
                     IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close", tint = TextSecondary) }
                 }
                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (comments.isEmpty()) {
-                        item {
-                            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text(if (isEn) "No comments yet" else "Пока нет комментариев", color = TextSecondary, fontSize = 14.sp)
-                            }
-                        }
-                    } else {
-                        items(comments, key = { it.id }) { item ->
-                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(GraphiteElevated), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Person, null, tint = SteelCyan, modifier = Modifier.size(20.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.author, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(item.text, color = TextPrimary, fontSize = 14.sp)
-                                }
-                            }
+                    if (comments.isEmpty()) item { Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Text(if (isEn) "No comments yet" else "Пока нет комментариев", color = TextSecondary, fontSize = 14.sp) } }
+                    else items(comments, key = { it.id }) { item ->
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(GraphiteElevated), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Person, null, tint = SteelCyan, modifier = Modifier.size(20.dp)) }
+                            Column(modifier = Modifier.weight(1f)) { Text(item.author, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium); Spacer(modifier = Modifier.height(2.dp)); Text(item.text, color = TextPrimary, fontSize = 14.sp) }
                         }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = inputText, onValueChange = { inputText = it },
-                        placeholder = { Text(if (isEn) "Add a comment..." else "Добавить комментарий...", color = TextSecondary, fontSize = 14.sp) },
-                        singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f),
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedContainerColor = GraphiteElevated, unfocusedContainerColor = GraphiteElevated, focusedBorderColor = SubtleHairline, unfocusedBorderColor = SubtleHairline))
-                    Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(if (inputText.isNotBlank()) SteelCyan else GraphiteElevated).clickable(enabled = inputText.isNotBlank()) { onSendComment(inputText); inputText = "" }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (inputText.isNotBlank()) Color.Black else TextSecondary, modifier = Modifier.size(20.dp))
-                    }
+                    OutlinedTextField(value = inputText, onValueChange = { inputText = it }, placeholder = { Text(if (isEn) "Add a comment..." else "Добавить комментарий...", color = TextSecondary, fontSize = 14.sp) }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedContainerColor = GraphiteElevated, unfocusedContainerColor = GraphiteElevated, focusedBorderColor = SubtleHairline, unfocusedBorderColor = SubtleHairline))
+                    Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(if (inputText.isNotBlank()) SteelCyan else GraphiteElevated).clickable(enabled = inputText.isNotBlank()) { onSendComment(inputText); inputText = "" }, contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (inputText.isNotBlank()) Color.Black else TextSecondary, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
@@ -1707,19 +804,12 @@ private fun CommentsBottomSheet(
 }
 
 @Composable
-fun ProfileScreen(
-    isEn: Boolean, profile: ProfileData, likedVideos: List<VideoItem>,
-    totalVideosCount: Int, missingPermissionsCount: Int, subscriptions: Set<String>,
-    onBackToFeed: () -> Unit, onOpenSettings: () -> Unit, onSaveProfile: (ProfileData) -> Unit,
-    onOpenLikedVideo: (String) -> Unit, onRemoveLikedVideo: (String) -> Unit,
-    onToggleSubscription: (String) -> Unit, onRequestPermissions: () -> Unit, onClearCache: () -> Unit
-) {
+fun ProfileScreen(isEn: Boolean, profile: ProfileData, likedVideos: List<VideoItem>, totalVideosCount: Int, missingPermissionsCount: Int, subscriptions: Set<String>, onBackToFeed: () -> Unit, onOpenSettings: () -> Unit, onSaveProfile: (ProfileData) -> Unit, onOpenLikedVideo: (String) -> Unit, onRemoveLikedVideo: (String) -> Unit, onToggleSubscription: (String) -> Unit, onRequestPermissions: () -> Unit, onClearCache: () -> Unit) {
     var nicknameInput by remember(profile.nickname) { mutableStateOf(profile.nickname) }
     var bioInput by remember(profile.bio) { mutableStateOf(profile.bio) }
     var avatarUriInput by remember(profile.avatarUri) { mutableStateOf(profile.avatarUri) }
     var avatarStyleInput by remember(profile.avatarStyle) { mutableStateOf(profile.avatarStyle) }
     val avatarPickerLauncher = rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) { uri: Uri? -> if (uri != null) avatarUriInput = uri.toString() }
-
     Column(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
         Surface(color = ObsidianBg, modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1730,16 +820,11 @@ fun ProfileScreen(
                 IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Settings", tint = TextPrimary) }
             }
         }
-
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp, bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     AnimatedAvatarBadge(avatarUri = avatarUriInput, style = avatarStyleInput)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(profile.nickname, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(profile.bio, color = TextSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+                    Column(modifier = Modifier.weight(1f)) { Text(profile.nickname, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold); Spacer(modifier = Modifier.height(4.dp)); Text(profile.bio, color = TextSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
             }
             item {
@@ -1751,33 +836,17 @@ fun ProfileScreen(
             }
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { onSaveProfile(ProfileData(nicknameInput, bioInput, avatarUriInput, avatarStyleInput)) }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = GraphiteElevated, contentColor = TextPrimary)) {
-                        Text(if (isEn) "Edit profile" else "Редактировать", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Button(onClick = { avatarPickerLauncher.launch("image/*") }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = GraphiteElevated, contentColor = TextPrimary)) {
-                        Text(if (isEn) "Change avatar" else "Сменить фото", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    Button(onClick = { onSaveProfile(ProfileData(nicknameInput, bioInput, avatarUriInput, avatarStyleInput)) }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = GraphiteElevated, contentColor = TextPrimary)) { Text(if (isEn) "Edit profile" else "Редактировать", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                    Button(onClick = { avatarPickerLauncher.launch("image/*") }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = GraphiteElevated, contentColor = TextPrimary)) { Text(if (isEn) "Change avatar" else "Сменить фото", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
-            item {
-                Text(if (isEn) "Liked videos" else "Понравившиеся", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-            if (likedVideos.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text(if (isEn) "No liked videos yet" else "Пока нет понравившихся видео", color = TextSecondary, fontSize = 14.sp)
-                    }
-                }
-            } else {
-                items(likedVideos, key = { it.id }) { item ->
-                    Surface(color = GraphiteSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onOpenLikedVideo(item.id) }) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.author, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(item.description, color = TextSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton(onClick = { onRemoveLikedVideo(item.id) }) { Icon(Icons.Filled.Favorite, "Unlike", tint = AlertCoral, modifier = Modifier.size(20.dp)) }
-                        }
+            item { Text(if (isEn) "Liked videos" else "Понравившиеся", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            if (likedVideos.isEmpty()) item { Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Text(if (isEn) "No liked videos yet" else "Пока нет понравившихся видео", color = TextSecondary, fontSize = 14.sp) } }
+            else items(likedVideos, key = { it.id }) { item ->
+                Surface(color = GraphiteSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onOpenLikedVideo(item.id) }) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(modifier = Modifier.weight(1f)) { Text(item.author, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(item.description, color = TextSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        IconButton(onClick = { onRemoveLikedVideo(item.id) }) { Icon(Icons.Filled.Favorite, "Unlike", tint = AlertCoral, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }
@@ -1786,19 +855,10 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun StatItem(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = TextSecondary, fontSize = 12.sp)
-    }
-}
+private fun StatItem(value: String, label: String) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(value, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(label, color = TextSecondary, fontSize = 12.sp) } }
 
 @Composable
-fun SettingsScreen(
-    isEn: Boolean, settings: AppSettingsData,
-    onBackToProfile: () -> Unit, onBackToFeed: () -> Unit,
-    onUpdateSettings: (AppSettingsData) -> Unit, onClearCache: () -> Unit
-) {
+fun SettingsScreen(isEn: Boolean, settings: AppSettingsData, onBackToProfile: () -> Unit, onBackToFeed: () -> Unit, onUpdateSettings: (AppSettingsData) -> Unit, onClearCache: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
         Surface(color = ObsidianBg, modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1807,29 +867,10 @@ fun SettingsScreen(
                 Text(if (isEn) "Settings" else "Настройки", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         }
-
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                SettingsToggle(
-                    title = if (isEn) "Autoplay" else "Автовоспроизведение",
-                    subtitle = if (isEn) "Play videos automatically" else "Автоматически воспроизводить видео",
-                    checked = settings.autoPlayFeed,
-                    onCheckedChange = { onUpdateSettings(settings.copy(autoPlayFeed = it)) }
-                )
-            }
-            item {
-                SettingsToggle(
-                    title = if (isEn) "Loop videos" else "Зацикливать видео",
-                    subtitle = if (isEn) "Repeat current video" else "Повторять текущее видео",
-                    checked = settings.loopVideos,
-                    onCheckedChange = { onUpdateSettings(settings.copy(loopVideos = it)) }
-                )
-            }
-            item {
-                Button(onClick = onClearCache, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = GraphiteElevated, contentColor = TextPrimary)) {
-                    Text(if (isEn) "Clear cache" else "Очистить кэш", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { SettingsToggle(title = if (isEn) "Autoplay" else "Автовоспроизведение", subtitle = if (isEn) "Play videos automatically" else "Автоматически воспроизводить видео", checked = settings.autoPlayFeed, onCheckedChange = { onUpdateSettings(settings.copy(autoPlayFeed = it)) }) }
+            item { SettingsToggle(title = if (isEn) "Loop videos" else "Зацикливать видео", subtitle = if (isEn) "Repeat current video" else "Повторять текущее видео", checked = settings.loopVideos, onCheckedChange = { onUpdateSettings(settings.copy(loopVideos = it)) }) }
+            item { Button(onClick = onClearCache, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = GraphiteElevated, contentColor = TextPrimary)) { Text(if (isEn) "Clear cache" else "Очистить кэш", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) } }
         }
     }
 }
@@ -1838,11 +879,7 @@ fun SettingsScreen(
 private fun SettingsToggle(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Surface(color = GraphiteSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(subtitle, color = TextSecondary, fontSize = 13.sp)
-            }
+            Column(modifier = Modifier.weight(1f)) { Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold); Spacer(modifier = Modifier.height(2.dp)); Text(subtitle, color = TextSecondary, fontSize = 13.sp) }
             Switch(checked = checked, onCheckedChange = onCheckedChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = SteelCyan, uncheckedThumbColor = Color.White, uncheckedTrackColor = SubtleHairline))
         }
     }
@@ -1850,17 +887,9 @@ private fun SettingsToggle(title: String, subtitle: String, checked: Boolean, on
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun VideoPageItem(
-    video: VideoItem, isEn: Boolean, pageIndex: Int, totalCount: Int,
-    isActive: Boolean, isMuted: Boolean, autoPlay: Boolean, loopVideo: Boolean,
-    isLiked: Boolean, displayLikes: Int, commentsCount: Int,
-    isSubscribed: Boolean,
-    onToggleLike: () -> Unit, onOpenComments: () -> Unit,
-    onToggleMute: () -> Unit, onToggleSubscription: () -> Unit
-) {
+fun VideoPageItem(video: VideoItem, isEn: Boolean, pageIndex: Int, totalCount: Int, isActive: Boolean, isMuted: Boolean, autoPlay: Boolean, loopVideo: Boolean, isLiked: Boolean, displayLikes: Int, commentsCount: Int, isSubscribed: Boolean, onToggleLike: () -> Unit, onOpenComments: () -> Unit, onToggleMute: () -> Unit, onToggleSubscription: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-
     var isPausedByUser by remember(video.id) { mutableStateOf(!autoPlay) }
     var isBuffering by remember(video.id) { mutableStateOf(true) }
     var errorDetails by remember(video.id) { mutableStateOf<PlayerErrorDetails?>(null) }
@@ -1871,43 +900,22 @@ fun VideoPageItem(
     LaunchedEffect(autoPlay, video.id) { isPausedByUser = !autoPlay }
     LaunchedEffect(video.videoUrl) { isLightBackground = isVideoFrameLight(context, video.videoUrl) }
 
-    val resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-
     val exoPlayer = remember(video.id, retryCounter) {
         errorDetails = null; isBuffering = true; progressFraction = 0f
         val trackSelector = DefaultTrackSelector(context).apply { parameters = parameters.buildUpon().setForceHighestSupportedBitrate(true).build() }
         val dataSourceFactory = if (video.isLocal) DefaultDataSource.Factory(context) else LocalVideoCache.buildHttpCacheDataSourceFactory(context)
-        val mediaSourceFactory = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
-        ExoPlayer.Builder(context).setTrackSelector(trackSelector).setMediaSourceFactory(mediaSourceFactory).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.parse(video.videoUrl)))
-            repeatMode = if (loopVideo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            prepare()
+        ExoPlayer.Builder(context).setTrackSelector(trackSelector).setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.parse(video.videoUrl))); repeatMode = if (loopVideo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF; prepare()
         }
     }
 
     LaunchedEffect(loopVideo, exoPlayer) { try { exoPlayer.repeatMode = if (loopVideo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF } catch (_: Throwable) {} }
-
-    LaunchedEffect(isActive, exoPlayer, errorDetails) {
-        while (isActive && errorDetails == null) {
-            try {
-                val duration = exoPlayer.duration
-                val position = exoPlayer.currentPosition
-                if (duration > 0L) progressFraction = (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-            } catch (_: Throwable) {}
-            delay(150L)
-        }
-    }
+    LaunchedEffect(isActive, exoPlayer, errorDetails) { while (isActive && errorDetails == null) { try { val duration = exoPlayer.duration; val position = exoPlayer.currentPosition; if (duration > 0L) progressFraction = (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) } catch (_: Throwable) {}; delay(150L) } }
 
     DisposableEffect(exoPlayer, video) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) { isBuffering = playbackState == Player.STATE_BUFFERING; if (playbackState == Player.STATE_READY) errorDetails = null }
-            override fun onPlayerError(error: PlaybackException) {
-                isBuffering = false
-                val causeClass = error.cause?.javaClass?.simpleName ?: "None"
-                val causeMsg = error.cause?.message?.takeIf { it.isNotBlank() } ?: "-"
-                val errMsg = error.message?.takeIf { it.isNotBlank() } ?: "-"
-                errorDetails = PlayerErrorDetails(error.errorCodeName, error.errorCode, errMsg, "$causeClass: $causeMsg", "id=${video.id}, local=${video.isLocal}, url=${video.videoUrl}")
-            }
+            override fun onPlayerError(error: PlaybackException) { isBuffering = false; errorDetails = PlayerErrorDetails(error.errorCodeName, error.errorCode, error.message ?: "-", "${error.cause?.javaClass?.simpleName ?: "None"}: ${error.cause?.message ?: "-"}", "id=${video.id}, local=${video.isLocal}, url=${video.videoUrl}") }
         }
         exoPlayer.addListener(listener)
         onDispose { exoPlayer.removeListener(listener); try { exoPlayer.release() } catch (_: Throwable) {} }
@@ -1924,57 +932,31 @@ fun VideoPageItem(
     LaunchedEffect(isMuted, exoPlayer) { try { exoPlayer.volume = if (isMuted) 0f else 1f } catch (_: Throwable) {} }
 
     DisposableEffect(lifecycleOwner, exoPlayer, isActive, isPausedByUser, errorDetails) {
-        val observer = LifecycleEventObserver { _, event ->
-            try {
-                when (event) {
-                    Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false
-                    Lifecycle.Event.ON_RESUME -> { if (isActive && !isPausedByUser && errorDetails == null) exoPlayer.playWhenReady = true }
-                    else -> Unit
-                }
-            } catch (_: Throwable) {}
-        }
+        val observer = LifecycleEventObserver { _, event -> try { when (event) { Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false; Lifecycle.Event.ON_RESUME -> { if (isActive && !isPausedByUser && errorDetails == null) exoPlayer.playWhenReady = true }; else -> Unit } } catch (_: Throwable) {} }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Box(modifier = Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (errorDetails == null) isPausedByUser = !isPausedByUser }) {
-        AndroidView(factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = false; this.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); setBackgroundColor(android.graphics.Color.BLACK) } }, update = { it.player = exoPlayer; it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM }, modifier = Modifier.fillMaxSize())
-
-        Surface(modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 50.dp, end = 12.dp), shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.5f)) {
-            Text("${pageIndex + 1} / $totalCount", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-        }
-
-        if (isBuffering && errorDetails == null) { CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = SteelCyan, strokeWidth = 2.dp) }
-
-        if (isPausedByUser && !isBuffering && errorDetails == null) {
-            Box(modifier = Modifier.size(64.dp).align(Alignment.Center).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, "Paused", tint = TextPrimary, modifier = Modifier.size(36.dp))
-            }
-        }
-
+        AndroidView(factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); setBackgroundColor(android.graphics.Color.BLACK) } }, update = { it.player = exoPlayer; it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM }, modifier = Modifier.fillMaxSize())
+        Surface(modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 50.dp, end = 12.dp), shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.5f)) { Text("${pageIndex + 1} / $totalCount", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+        if (isBuffering && errorDetails == null) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = SteelCyan, strokeWidth = 2.dp)
+        if (isPausedByUser && !isBuffering && errorDetails == null) Box(modifier = Modifier.size(64.dp).align(Alignment.Center).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) { Icon(Icons.Filled.PlayArrow, "Paused", tint = TextPrimary, modifier = Modifier.size(36.dp)) }
         Box(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 80.dp, bottom = 70.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(video.author, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!isSubscribed) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = AlertCoral, modifier = Modifier.clickable { onToggleSubscription() }.padding(horizontal = 10.dp, vertical = 4.dp)) {
-                            Text(if (isEn) "Follow" else "Подписаться", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    if (!isSubscribed) Surface(shape = RoundedCornerShape(6.dp), color = AlertCoral, modifier = Modifier.clickable { onToggleSubscription() }.padding(horizontal = 10.dp, vertical = 4.dp)) { Text(if (isEn) "Follow" else "Подписаться", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 }
                 Text(video.description, color = TextPrimary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-
         Column(modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 70.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             ActionButton(icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, count = displayLikes.toString(), tint = if (isLiked) AlertCoral else TextPrimary, onClick = onToggleLike)
             ActionButton(icon = Icons.Filled.ChatBubbleOutline, count = commentsCount.toString(), tint = TextPrimary, onClick = onOpenComments)
             ActionButton(icon = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, count = null, tint = TextPrimary, onClick = onToggleMute)
         }
-
-        Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(3.dp).background(SubtleHairline)) {
-            Box(modifier = Modifier.fillMaxWidth(progressFraction).fillMaxHeight().background(SteelCyan))
-        }
+        Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(3.dp).background(SubtleHairline)) { Box(modifier = Modifier.fillMaxWidth(progressFraction).fillMaxHeight().background(SteelCyan)) }
     }
 }
 
