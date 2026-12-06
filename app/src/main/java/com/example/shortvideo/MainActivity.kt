@@ -124,6 +124,8 @@ private val AlertCoral = Color(0xFFEF4444)
 
 enum class AppScreen { FEED, NOTIFICATIONS, PROFILE, SETTINGS }
 
+enum class FeedTab { FOR_YOU, SUBSCRIPTIONS }
+
 enum class AvatarAnimStyle(val titleRu: String, val titleEn: String) {
     PULSE("Пульс", "Pulse"),
     ORBIT("Орбита", "Orbit"),
@@ -167,6 +169,7 @@ object ProfileStorage {
     private const val KEY_COMMENTS_JSON = "video_comments_json"
     private const val KEY_CUSTOM_VIDEOS_JSON = "custom_videos_json"
     private const val KEY_NOTIFICATIONS_JSON = "app_notifications_json"
+    private const val KEY_SUBSCRIPTIONS = "subscriptions"
     private const val KEY_THEME = "settings_theme"
     private const val KEY_LANGUAGE = "settings_language"
     private const val KEY_REGION = "settings_region"
@@ -219,6 +222,16 @@ object ProfileStorage {
     fun saveLikedIds(context: Context, ids: Set<String>) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putStringSet(KEY_LIKED_IDS, ids).apply()
+    }
+
+    fun loadSubscriptions(context: Context): Set<String> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet(KEY_SUBSCRIPTIONS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun saveSubscriptions(context: Context, subs: Set<String>) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_SUBSCRIPTIONS, subs).apply()
     }
 
     fun loadCustomVideos(context: Context): List<VideoItem> {
@@ -500,7 +513,19 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
     val coroutineScope = rememberCoroutineScope()
 
     var customVideos by remember { mutableStateOf(ProfileStorage.loadCustomVideos(context)) }
-    val videos = remember(customVideos, baseVideos) { customVideos + baseVideos }
+    val allVideos = remember(customVideos, baseVideos) { customVideos + baseVideos }
+    
+    var currentTab by remember { mutableStateOf(FeedTab.FOR_YOU) }
+    var subscriptions by remember { mutableStateOf(ProfileStorage.loadSubscriptions(context)) }
+    
+    val videos = remember(allVideos, subscriptions, currentTab) {
+        if (currentTab == FeedTab.SUBSCRIPTIONS) {
+            allVideos.filter { subscriptions.contains(it.author) }
+        } else {
+            allVideos
+        }
+    }
+    
     val pagerState = rememberPagerState(pageCount = { videos.size })
 
     var currentScreen by remember { mutableStateOf(AppScreen.FEED) }
@@ -518,8 +543,8 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
 
     val isEn = settings.language == "English"
     val screenBg = if (settings.themeName == "Графит") Color(0xFF101114) else ObsidianBg
-    val likedVideos = remember(videos, likedVideoIds) {
-        videos.filter { likedVideoIds.contains(it.id) }
+    val likedVideos = remember(allVideos, likedVideoIds) {
+        allVideos.filter { likedVideoIds.contains(it.id) }
     }
 
     val pushNotification: (String, String) -> Unit = { title, subtitle ->
@@ -561,6 +586,7 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
             ProfileStorage.saveCustomVideos(context, updatedCustom)
 
             currentScreen = AppScreen.FEED
+            currentTab = FeedTab.FOR_YOU
             statusText = if (isEn) "Video added to feed" else "Видео добавлено в ленту"
             pushNotification(
                 if (isEn) "Video uploaded" else "Видео загружено",
@@ -606,6 +632,17 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
         }
     }
 
+    val toggleSubscription: (String) -> Unit = { author ->
+        val updated = if (subscriptions.contains(author)) subscriptions - author else subscriptions + author
+        subscriptions = updated
+        ProfileStorage.saveSubscriptions(context, updated)
+        statusText = if (subscriptions.contains(author)) {
+            if (isEn) "Subscribed to $author" else "Подписка на $author"
+        } else {
+            if (isEn) "Unsubscribed from $author" else "Отписка от $author"
+        }
+    }
+
     val addCommentToCurrent: (String) -> Unit = { rawText ->
         val cleanText = rawText.trim()
         if (currentVideoId != null && currentVideo != null && cleanText.isNotEmpty()) {
@@ -641,7 +678,8 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
             AppScreen.PROFILE -> {
                 ProfileScreen(
                     isEn = isEn, profile = profile, likedVideos = likedVideos,
-                    totalVideosCount = videos.size, missingPermissionsCount = missingPermissionsCount,
+                    totalVideosCount = allVideos.size, missingPermissionsCount = missingPermissionsCount,
+                    subscriptions = subscriptions,
                     onBackToFeed = { currentScreen = AppScreen.FEED },
                     onOpenSettings = { currentScreen = AppScreen.SETTINGS },
                     onSaveProfile = { updated ->
@@ -650,9 +688,10 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
                         statusText = if (isEn) "Profile saved" else "Профиль сохранён"
                     },
                     onOpenLikedVideo = { videoId ->
-                        val targetIndex = videos.indexOfFirst { it.id == videoId }
+                        val targetIndex = allVideos.indexOfFirst { it.id == videoId }
                         if (targetIndex >= 0) {
                             currentScreen = AppScreen.FEED
+                            currentTab = FeedTab.FOR_YOU
                             coroutineScope.launch { pagerState.scrollToPage(targetIndex) }
                         }
                     },
@@ -661,6 +700,7 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
                         likedVideoIds = updated
                         ProfileStorage.saveLikedIds(context, updated)
                     },
+                    onToggleSubscription = toggleSubscription,
                     onRequestPermissions = {
                         val pending = AppPermissionsHelper.missingPermissions(context)
                         if (pending.isNotEmpty()) permissionsLauncher.launch(pending.toTypedArray())
@@ -689,27 +729,53 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
                 )
             }
             AppScreen.FEED -> {
-                VerticalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    beyondBoundsPageCount = 1
-                ) { pageIndex ->
-                    val video = videos[pageIndex]
-                    val isCurrentPage = pagerState.currentPage == pageIndex &&
-                        currentScreen == AppScreen.FEED && !isCommentsOpen
-                    val isLiked = likedVideoIds.contains(video.id)
-                    val displayLikes = video.initialLikes + if (isLiked) 1 else 0
-                    val commentsCount = commentsByVideo[video.id].orEmpty().size
-
-                    VideoPageItem(
-                        video = video, isEn = isEn, pageIndex = pageIndex, totalCount = videos.size,
-                        isActive = isCurrentPage, isMuted = isMuted,
-                        autoPlay = settings.autoPlayFeed, loopVideo = settings.loopVideos,
-                        isLiked = isLiked, displayLikes = displayLikes, commentsCount = commentsCount,
-                        onToggleLike = toggleCurrentLike,
-                        onOpenComments = { isCommentsOpen = true },
-                        onToggleMute = { isMuted = !isMuted }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    FeedTabSelector(
+                        currentTab = currentTab,
+                        isEn = isEn,
+                        onTabChange = { tab ->
+                            currentTab = tab
+                            if (videos.isNotEmpty()) {
+                                coroutineScope.launch { pagerState.scrollToPage(0) }
+                            }
+                        }
                     )
+                    
+                    if (videos.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (isEn) "No videos in subscriptions yet" else "В подписках пока нет видео",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 14.sp
+                            )
+                        }
+                    } else {
+                        VerticalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            beyondBoundsPageCount = 1
+                        ) { pageIndex ->
+                            val video = videos[pageIndex]
+                            val isCurrentPage = pagerState.currentPage == pageIndex &&
+                                currentScreen == AppScreen.FEED && !isCommentsOpen
+                            val isLiked = likedVideoIds.contains(video.id)
+                            val displayLikes = video.initialLikes + if (isLiked) 1 else 0
+                            val commentsCount = commentsByVideo[video.id].orEmpty().size
+                            val isSubscribed = subscriptions.contains(video.author)
+
+                            VideoPageItem(
+                                video = video, isEn = isEn, pageIndex = pageIndex, totalCount = videos.size,
+                                isActive = isCurrentPage, isMuted = isMuted,
+                                autoPlay = settings.autoPlayFeed, loopVideo = settings.loopVideos,
+                                isLiked = isLiked, displayLikes = displayLikes, commentsCount = commentsCount,
+                                isSubscribed = isSubscribed,
+                                onToggleLike = toggleCurrentLike,
+                                onOpenComments = { isCommentsOpen = true },
+                                onToggleMute = { isMuted = !isMuted },
+                                onToggleSubscription = { toggleSubscription(video.author) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -752,6 +818,55 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
     }
 }
 
+@Composable
+private fun FeedTabSelector(
+    currentTab: FeedTab,
+    isEn: Boolean,
+    onTabChange: (FeedTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FeedTabButton(
+            text = if (isEn) "For You" else "Для вас",
+            isSelected = currentTab == FeedTab.FOR_YOU,
+            onClick = { onTabChange(FeedTab.FOR_YOU) }
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        FeedTabButton(
+            text = if (isEn) "Subscriptions" else "Подписки",
+            isSelected = currentTab == FeedTab.SUBSCRIPTIONS,
+            onClick = { onTabChange(FeedTab.SUBSCRIPTIONS) }
+        )
+    }
+}
+
+@Composable
+private fun FeedTabButton(
+    text: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isSelected) SteelCyan.copy(alpha = 0.2f) else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = text,
+            color = if (isSelected) SteelCyan else Color.White.copy(alpha = 0.7f),
+            fontSize = 14.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
 @Composable
 private fun FourTabBottomBar(
     currentScreen: AppScreen, isEn: Boolean, unreadNotificationsCount: Int,
@@ -1019,9 +1134,11 @@ private fun CommentsBottomSheet(
 fun ProfileScreen(
     isEn: Boolean, profile: ProfileData, likedVideos: List<VideoItem>,
     totalVideosCount: Int, missingPermissionsCount: Int,
+    subscriptions: Set<String>,
     onBackToFeed: () -> Unit, onOpenSettings: () -> Unit,
     onSaveProfile: (ProfileData) -> Unit, onOpenLikedVideo: (String) -> Unit,
-    onRemoveLikedVideo: (String) -> Unit, onRequestPermissions: () -> Unit, onClearCache: () -> Unit
+    onRemoveLikedVideo: (String) -> Unit, onToggleSubscription: (String) -> Unit,
+    onRequestPermissions: () -> Unit, onClearCache: () -> Unit
 ) {
     var nicknameInput by remember(profile.nickname) { mutableStateOf(profile.nickname) }
     var bioInput by remember(profile.bio) { mutableStateOf(profile.bio) }
@@ -1123,9 +1240,7 @@ fun ProfileScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatPillCard(likedVideos.size.toString(), if (isEn) "Likes" else "Лайки", Modifier.weight(1f))
                 StatPillCard(totalVideosCount.toString(), if (isEn) "Videos" else "Видео", Modifier.weight(1f))
-                StatPillCard(if (missingPermissionsCount == 0) "OK" else missingPermissionsCount.toString(),
-                    if (isEn) { if (missingPermissionsCount == 0) "Access" else "Missing" }
-                    else { if (missingPermissionsCount == 0) "Доступы" else "Нет прав" }, Modifier.weight(1f))
+                StatPillCard(subscriptions.size.toString(), if (isEn) "Subs" else "Подписки", Modifier.weight(1f))
             }
         }
         item {
@@ -1344,7 +1459,9 @@ fun VideoPageItem(
     video: VideoItem, isEn: Boolean, pageIndex: Int, totalCount: Int,
     isActive: Boolean, isMuted: Boolean, autoPlay: Boolean, loopVideo: Boolean,
     isLiked: Boolean, displayLikes: Int, commentsCount: Int,
-    onToggleLike: () -> Unit, onOpenComments: () -> Unit, onToggleMute: () -> Unit
+    isSubscribed: Boolean,
+    onToggleLike: () -> Unit, onOpenComments: () -> Unit,
+    onToggleMute: () -> Unit, onToggleSubscription: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1525,8 +1642,24 @@ fun VideoPageItem(
                     .padding(start = 16.dp, end = 80.dp, bottom = 8.dp, top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(video.author, color = adaptiveContentColor, fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(video.author, color = adaptiveContentColor, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSubscribed) SteelCyan else GraphiteSurface.copy(alpha = 0.9f))
+                            .clickable { onToggleSubscription() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (isSubscribed) (if (isEn) "Subscribed" else "Подписан") else (if (isEn) "Subscribe" else "Подписаться"),
+                            color = if (isSubscribed) Color.Black else SteelCyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 Text(video.description, color = adaptiveSecondaryColor, fontSize = 13.sp, lineHeight = 17.sp,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
