@@ -783,7 +783,7 @@ fun MainAppContainer(baseVideos: List<VideoItem>) {
 
     val sendMessage: (String, String) -> Unit = { chatId, text ->
         val cleanText = text.trim()
-        if (cleanText.isEmpty()) return@Unit
+        if (cleanText.isEmpty()) return@sendMessage
         val newMsg = ChatMessage(
             id = "msg_${System.currentTimeMillis()}",
             text = cleanText,
@@ -1430,7 +1430,7 @@ fun ChatScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (isEn) "Online" else "В сети",
+                        text = "Online",
                         color = SteelCyan,
                         fontSize = 12.sp
                     )
@@ -1468,7 +1468,7 @@ fun ChatScreen(
                     onValueChange = { inputText = it },
                     placeholder = {
                         Text(
-                            if (isEn) "Message..." else "Сообщение...",
+                            "Message...",
                             color = TextSecondary,
                             fontSize = 14.sp
                         )
